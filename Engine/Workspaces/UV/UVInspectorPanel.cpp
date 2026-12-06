@@ -282,7 +282,7 @@ float UVInspectorPanel::RenderPackingTab(
 
     // Section 1: Importance Space Allocation, matching the HTML inspector's controls.
     {
-        const Rectangle2D SecRect{ LeftX, CurY, InnerW, 392.0f };
+        const Rectangle2D SecRect{ LeftX, CurY, InnerW, 432.0f };
         Surface.FillRectangle(SecRect, Theme.SectionBg, 22.0f);
         Surface.StrokeRectangle(SecRect, Theme.BorderSubtle, 22.0f, 1.0f);
 
@@ -294,9 +294,19 @@ float UVInspectorPanel::RenderPackingTab(
 
         const auto Layers = Session->Asset.Layers.InspectLayers();
         const auto* CurrentLayer = Session->Asset.Layers.InspectLayer(Session->SelectedLayerOrdinal);
-        const std::string ActiveLabel = CurrentLayer != nullptr
-            ? CurrentLayer->LayerTitle + " (" + std::to_string(static_cast<uint32_t>(std::round(CurrentLayer->TargetSharePercent))) + "%)"
-            : std::string("Unassigned Remainder");
+        std::string ActiveLabel = "Unassigned Remainder";
+        if (CurrentLayer != nullptr)
+        {
+            ActiveLabel = CurrentLayer->LayerTitle;
+            if (CurrentLayer->PackingApplicable)
+            {
+                ActiveLabel += " (" + std::to_string(static_cast<uint32_t>(std::round(CurrentLayer->TargetSharePercent))) + "%)";
+            }
+            else
+            {
+                ActiveLabel += " (Remainder)";
+            }
+        }
         WorkspaceAppearance::ConstructWeightedText(
             Surface, FontWeightClass::Regular, { SX, SY }, 11.5f, Theme.TextMuted, "Active Layer");
         ActiveLayerDropdownBounds = { SX, SY + 17.0f, SW, 31.0f };
@@ -319,7 +329,10 @@ float UVInspectorPanel::RenderPackingTab(
             char ShareVal[24]{};
             std::snprintf(ShareVal, sizeof(ShareVal), "%.0f%%", CurrentLayer->TargetSharePercent);
             const OptionalTooltip ShareTip = OptionalTooltip::FromTitled(
-                "Space Share", "Set the active layer's target share of the UV packing area. Other explicit layer shares limit the available range.");
+                "Space Share",
+                CurrentLayer->PackingApplicable
+                    ? "Set the active layer's target share of the UV packing area. Other explicit layer shares limit the available range."
+                    : "This stored share is ignored while the layer is packing-inapplicable; its islands use the remainder budget. Re-enabling the layer adds the share back, within the available budget.");
             if (ConstructSliderControl(
                     Surface, { SX, SY, SW, 46.0f }, "Space Share", ShareVal, NormShare, Theme, Cursor, Down, Pressed,
                     ColorRgba{ 0u, 0u, 0u, 0u }, ShareTip))
@@ -506,13 +519,19 @@ float UVInspectorPanel::RenderPackingTab(
         CurrentLayer = Session->Asset.Layers.InspectLayer(Session->SelectedLayerOrdinal);
         const uint32_t TargetUDIM = CurrentLayer != nullptr ? CurrentLayer->TargetUDIMNumber : 0u;
         const std::string TargetLabel = TargetUDIM == 0u ? "Auto UDIM" : "UDIM " + std::to_string(TargetUDIM);
+        const std::string TargetDisplayLabel = CurrentLayer != nullptr && !CurrentLayer->PackingApplicable
+            ? TargetLabel + " (stored)"
+            : TargetLabel;
         TargetUdimDropdownBounds = { SX, SY + 17.0f, SW, 31.0f };
         const OptionalTooltip TargetTip = OptionalTooltip::FromTitled(
-            "Target UDIM", "Pin the active layer's UV islands to a tile. Choosing an explicit UDIM translates its islands into that tile.");
+            "Target UDIM",
+            CurrentLayer != nullptr && !CurrentLayer->PackingApplicable
+                ? "This stored UDIM pin is ignored while the layer is packing-inapplicable; its islands retain their assigned tile. Re-enabling the layer restores its pin."
+                : "Pin the active layer's UV islands to a tile. Choosing an explicit UDIM translates its islands into that tile.");
         if (CurrentLayer != nullptr)
         {
             const ControlContact TargetButton = DropdownSelector::ConstructButton(
-                Surface, TargetUdimDropdownBounds, TargetLabel.c_str(), TargetUdimDropdownOpen, Input.PrimaryPointer, 1.0f,
+                Surface, TargetUdimDropdownBounds, TargetDisplayLabel.c_str(), TargetUdimDropdownOpen, Input.PrimaryPointer, 1.0f,
                 ControlIcon::LayoutGrid, TargetTip);
             if (TargetButton.Clicked)
             {
@@ -536,6 +555,64 @@ float UVInspectorPanel::RenderPackingTab(
             TargetUdimDropdownOpen = false;
         }
         SY += 52.0f;
+
+        CurrentLayer = Session->Asset.Layers.InspectLayer(Session->SelectedLayerOrdinal);
+        const Rectangle2D PackingApplicabilityBounds{ SX, SY, SW, 30.0f };
+        const bool PackingApplicable = CurrentLayer != nullptr && CurrentLayer->PackingApplicable;
+        const bool PackingApplicabilityHovered = PackingApplicabilityBounds.Contains(Cursor);
+        const ColorRgba ApplicabilityFill = PackingApplicabilityHovered ? Theme.HoverBg : Theme.WellBg;
+        Surface.FillRectangle(PackingApplicabilityBounds, ApplicabilityFill, 9.0f);
+        Surface.StrokeRectangle(
+            PackingApplicabilityBounds,
+            PackingApplicabilityHovered ? Theme.BorderStrong : Theme.BorderSubtle,
+            9.0f,
+            1.0f);
+        WorkspaceAppearance::ConstructTruncatedText(
+            Surface,
+            FontWeightClass::Regular,
+            { PackingApplicabilityBounds.X + 10.0f, PackingApplicabilityBounds.Y + 9.0f },
+            PackingApplicabilityBounds.Width - 96.0f,
+            9.5f,
+            Theme.TextPrimary,
+            "Packing applicability");
+        const char* ApplicabilityLabel = PackingApplicable ? "Included" : "Remainder";
+        const float ApplicabilityLabelWidth = WorkspaceAppearance::MeasureWeightedTextWidth(
+            Surface, FontWeightClass::Medium, 9.0f, ApplicabilityLabel);
+        WorkspaceAppearance::ConstructWeightedText(
+            Surface,
+            FontWeightClass::Medium,
+            { PackingApplicabilityBounds.Right() - ApplicabilityLabelWidth - 31.0f, PackingApplicabilityBounds.Y + 9.0f },
+            9.0f,
+            PackingApplicable ? Theme.ReadyGreen : Theme.TextMuted,
+            ApplicabilityLabel);
+        const Rectangle2D ApplicabilityToggle{
+            PackingApplicabilityBounds.Right() - 26.0f,
+            PackingApplicabilityBounds.Y + 7.0f,
+            18.0f,
+            16.0f };
+        Surface.FillRectangle(
+            ApplicabilityToggle,
+            PackingApplicable ? Theme.AccentFill : Theme.BorderStrong,
+            8.0f);
+        Surface.FillCircle(
+            { ApplicabilityToggle.X + (PackingApplicable ? 13.0f : 5.0f), ApplicabilityToggle.Center().Y },
+            5.0f,
+            Theme.PanelBg);
+        if (PackingApplicabilityHovered)
+        {
+            ControlAppearance::RecordHoveredTooltip(
+                PackingApplicabilityBounds,
+                OptionalTooltip::FromTitled(
+                    "Packing applicability",
+                    PackingApplicable
+                        ? "This layer consumes its target share and can pin islands to its target UDIM. Click to pool its islands into the remainder budget."
+                        : "This layer remains authored, but its islands use the remainder budget and ignore its target UDIM. Click to make it pack independently."));
+        }
+        if (PackingApplicabilityHovered && Pressed && CurrentLayer != nullptr)
+        {
+            (void)Session->SetLayerPackingApplicable(CurrentLayer->LayerOrdinal, !PackingApplicable, true);
+        }
+        SY += 38.0f;
 
         const float HalfW = (SW - 8.0f) * 0.5f;
         if (ConstructCapsuleButton(

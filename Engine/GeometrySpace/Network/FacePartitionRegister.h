@@ -32,6 +32,7 @@ struct PriorityAllocationLayer
     Mathematics::Scalar3D LinearTintRGB      { 0.937f, 0.957f, 0.812f }; // [0-1]   - Layer colour (#EFF4CF Studio Ivory default)
     float                 TargetSharePercent = 25.0f;                    // [%]     - Target UDIM space allocation share [0..100]
     uint32_t              TargetUDIMNumber   = 0u;                       // [code]  - 0 = Auto UDIM; >= 1001 = pinned UDIM tile
+    bool                  PackingApplicable  = true;                     // [-]     - Whether this layer's share and target UDIM affect UV packing
 };
 
 struct FacePartitionSpan
@@ -56,10 +57,11 @@ public:
         std::string_view      Title,
         Mathematics::Scalar3D LinearTintRGB,
         float                 TargetSharePercent,
-        uint32_t              TargetUDIMNumber = 0u);
+        uint32_t              TargetUDIMNumber = 0u,
+        bool                  PackingApplicable = true);
 
     bool RemoveLayer(PolygonNetwork& Network, uint16_t LayerOrdinal);
-    void AssignFacesToLayer(
+    [[nodiscard]] bool AssignFacesToLayer(
         PolygonNetwork&           Network,
         std::span<const uint32_t> TargetFaceIndices,
         uint16_t                  LayerOrdinal) noexcept;

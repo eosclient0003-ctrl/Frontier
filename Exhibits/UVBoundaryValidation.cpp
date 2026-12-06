@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <limits>
 #include <string>
@@ -221,6 +222,33 @@ int main()
             AssignedTileNetwork.DeriveFaceUDIMNumber(0u) == 1001u &&
             AssignedTileNetwork.DeriveFaceUDIMNumber(1u) == 1003u,
         "Per-assigned UDIM scope routes each priority layer to its pinned tile");
+
+    GeometrySpace::PolygonNetwork ApplicabilityNetwork {};
+    GeometrySpace::FacePartitionRegister ApplicabilityLayers {};
+    const uint16_t ApplicablePinLayer = ApplicabilityLayers.ConstructLayer(
+        "Applicable pin", { 0.8f, 0.7f, 0.4f }, 50.0f, 1002u, true);
+    const uint16_t RemainderPinLayer = ApplicabilityLayers.ConstructLayer(
+        "Remainder pin ignored", { 0.4f, 0.7f, 0.9f }, 20.0f, 1003u, false);
+    (void)AppendPackingTestTriangle(ApplicabilityNetwork, 0.10f, 0.10f, ApplicablePinLayer);
+    (void)AppendPackingTestTriangle(ApplicabilityNetwork, 0.30f, 0.10f, RemainderPinLayer);
+    ApplicabilityNetwork.LinkOppositeEdges(true);
+    ApplicabilityNetwork.RecomputeNormals();
+    const auto ApplicabilityPack = Packer.PackConcaveSkyline(
+        ApplicabilityNetwork,
+        ApplicabilityLayers,
+        ScopePreferences,
+        false,
+        nullptr,
+        1001u,
+        Configuration::UVPackingScopeMode::PerAssignedUDIMTile);
+    Passed &= Verify(
+        ApplicablePinLayer != 0u && RemainderPinLayer != 0u &&
+            std::fabs(ApplicabilityLayers.DeriveExplicitShareSum() - 50.0f) < 1.0e-5f &&
+            std::fabs(ApplicabilityLayers.DeriveRemainderSharePercent() - 50.0f) < 1.0e-5f &&
+            ApplicabilityPack.IslandsPacked == 2u &&
+            ApplicabilityNetwork.DeriveFaceUDIMNumber(0u) == 1002u &&
+            ApplicabilityNetwork.DeriveFaceUDIMNumber(1u) == 1001u,
+        "Non-applicable layer shares pool into remainder and its pinned UDIM is ignored by packing");
 
     GeometrySpace::PolygonNetwork SelectedOnlyNetwork {};
     (void)AppendPackingTestTriangle(SelectedOnlyNetwork, 0.10f, 0.10f);

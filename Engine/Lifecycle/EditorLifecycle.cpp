@@ -174,7 +174,10 @@ bool EditorLifecycle::Initialize(const EditorStartupConfiguration& Configuration
         }
         else if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::Fracture)
         {
-            PresentFractureViewportInImGui();
+            if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
+            {
+                Panes->Viewport.PresentInImGuiPane(CurrentStepSeconds, ControlCentre.QueryInterfaceScaleFactor());
+            }
         }
         else if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::UV)
         {
@@ -259,20 +262,30 @@ bool EditorLifecycle::Initialize(const EditorStartupConfiguration& Configuration
                 float ScaleFactor,
                 bool& OutPointerCaptureActive)
             {
-                if (ActiveAuthoringWorkspace != EditorAuthoringWorkspace::UV || UVWorkspaceHostPtr == nullptr)
+                if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::Fracture && FractureWorkspaceHostPtr != nullptr)
                 {
-                    OutPointerCaptureActive = false;
-                    return false;
+                    return FractureWorkspaceHostPtr->AccessViewport().RenderSharedCanvas(
+                        Surface,
+                        Bounds,
+                        FractureWorkspaceHostPtr->AccessSession(),
+                        Input,
+                        ScaleFactor,
+                        OutPointerCaptureActive);
                 }
-                SynchronizeSelectedSceneGeometryToUV();
-                return UVWorkspaceHostPtr->RenderSharedViewport(
-                    Surface,
-                    Bounds,
-                    Input,
-                    DeltaSeconds,
-                    PhysicalScreenOrigin,
-                    ScaleFactor,
-                    OutPointerCaptureActive);
+                if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::UV && UVWorkspaceHostPtr != nullptr)
+                {
+                    SynchronizeSelectedSceneGeometryToUV();
+                    return UVWorkspaceHostPtr->RenderSharedViewport(
+                        Surface,
+                        Bounds,
+                        Input,
+                        DeltaSeconds,
+                        PhysicalScreenOrigin,
+                        ScaleFactor,
+                        OutPointerCaptureActive);
+                }
+                OutPointerCaptureActive = false;
+                return false;
             });
         Panes->Viewport.ConfigureActiveWorkspaceIndex(static_cast<uint32_t>(ActiveAuthoringWorkspace));
 
@@ -550,13 +563,26 @@ bool EditorLifecycle::AttachSelectedSceneGeometryToFracture(std::string& OutDiag
         Instance.RotationYDegrees,
         Instance.RotationZDegrees,
     };
-    return FractureWorkspaceHostPtr->AccessSession().AttachPolygonNetwork(
-        *SourceNetwork,
-        SelectedEntry->Title,
-        InstanceScale,
-        &OutDiagnostic,
-        InstanceRotationDegrees,
-        Instance.WorldTranslation);
+    auto& FractureSession = FractureWorkspaceHostPtr->AccessSession();
+    if (!FractureSession.AttachPolygonNetwork(
+            *SourceNetwork,
+            SelectedEntry->Title,
+            InstanceScale,
+            &OutDiagnostic,
+            InstanceRotationDegrees,
+            Instance.WorldTranslation))
+    {
+        return false;
+    }
+
+    const auto& SceneCamera = ShowcaseBundle->EditorCamera;
+    const Mathematics::Axis3D CameraOrigin = DesiredCameraValid ? DesiredCameraOrigin : SceneCamera.CameraOrigin;
+    const Mathematics::Axis3D CameraTarget = DesiredCameraValid ? DesiredCameraTarget : SceneCamera.TargetPoint;
+    FractureSession.SynchronizeCameraFromScene(
+        CameraOrigin,
+        CameraTarget,
+        SceneCamera.VerticalFovRadians);
+    return true;
 }
 
 void EditorLifecycle::SynchronizeSelectedSceneGeometryToUV()
@@ -1799,11 +1825,23 @@ void EditorLifecycle::PopulateWorldSceneSession(uint32_t RenderWidthPx, uint32_t
     Panes->Viewport.ConfigureInteractionCallback(
         [this](uint32_t PaneIdx, Rectangle2D PaneBounds, const PaneInputReading& Input)
         {
-            ProcessShowcaseViewportInteraction(PaneIdx, PaneBounds, Input);
+            // Fracture owns camera navigation, selection, and impact placement in its shared-canvas
+            // renderer. Do not also route those pointer events into the Scene camera/gizmo handler.
+            if (ActiveAuthoringWorkspace != EditorAuthoringWorkspace::Fracture)
+            {
+                ProcessShowcaseViewportInteraction(PaneIdx, PaneBounds, Input);
+            }
         });
     Panes->Viewport.AssignNavigationCallback(
         [this](ViewportNavigationDirective Directive)
         {
+            if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::Fracture && FractureWorkspaceHostPtr != nullptr)
+            {
+                FractureWorkspaceHostPtr->AccessViewport().ApplySharedViewportDirective(
+                    Directive,
+                    FractureWorkspaceHostPtr->AccessSession());
+                return;
+            }
             ProcessShowcaseNavigationDirective(Directive);
         });
     Panes->Viewport.ConfigureConstructCanvasDropCallback(

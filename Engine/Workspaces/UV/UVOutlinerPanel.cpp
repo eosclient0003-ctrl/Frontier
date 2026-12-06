@@ -696,7 +696,11 @@ void UVOutlinerPanel::Render(
         if (RowHover)
         {
             ControlAppearance::RecordHoveredTooltip(
-                BoxRect, OptionalTooltip::FromText("Select this layer's faces. Double-click to frame its UV bounds."));
+                BoxRect,
+                OptionalTooltip::FromText(
+                    Layer.PackingApplicable
+                        ? "Select this layer's faces. Its share and target UDIM apply to packing; double-click to frame its UV bounds."
+                        : "Select this layer's faces. Its islands use the remainder packing budget and ignore its target UDIM."));
         }
 
         // Strictly 0.0f corner radius per Experimental/UVEditor .pz-frontier-layer-box (#171717 / #1e1e1e / #262626)!
@@ -729,14 +733,21 @@ void UVOutlinerPanel::Render(
         Surface.FillRectangle(PctBox, ColorRgba{ 32, 32, 32, 255 }, 0.0f);
         Surface.StrokeRectangle(PctBox, ColorRgba{ 50, 50, 50, 255 }, 0.0f, 1.0f);
         char PctStr[16]{};
-        std::snprintf(PctStr, sizeof(PctStr), "%.0f%%", Layer.TargetSharePercent);
+        if (Layer.PackingApplicable)
+        {
+            std::snprintf(PctStr, sizeof(PctStr), "%.0f%%", Layer.TargetSharePercent);
+        }
+        else
+        {
+            std::snprintf(PctStr, sizeof(PctStr), "OFF");
+        }
         const float PctW = WorkspaceAppearance::MeasureWeightedTextWidth(Surface, FontWeightClass::Medium, 9.5f, PctStr);
         WorkspaceAppearance::ConstructWeightedText(
             Surface,
             FontWeightClass::Medium,
             { PctBox.X + (PctBox.Width - PctW) * 0.5f, PctBox.Y + 3.5f },
             9.5f,
-            ColorRgba{ 239, 244, 207, 255 },
+            Layer.PackingApplicable ? ColorRgba{ 239, 244, 207, 255 } : Theme.TextMuted,
             PctStr);
 
         // Bind '+' button
@@ -805,12 +816,23 @@ void UVOutlinerPanel::Render(
                 VisibleFaceCount += Session->Asset.Network.DeriveFaceUDIMNumber(FaceIndex) == UDIMFilterCode ? 1u : 0u;
             }
         }
-        std::snprintf(
-            SubMeta,
-            sizeof(SubMeta),
-            "%s · %s faces",
-            UdimLabel,
-            FormatCountWithCommas(VisibleFaceCount).c_str());
+        if (Layer.PackingApplicable)
+        {
+            std::snprintf(
+                SubMeta,
+                sizeof(SubMeta),
+                "%s · %s faces",
+                UdimLabel,
+                FormatCountWithCommas(VisibleFaceCount).c_str());
+        }
+        else
+        {
+            std::snprintf(
+                SubMeta,
+                sizeof(SubMeta),
+                "Remainder packing · %s faces",
+                FormatCountWithCommas(VisibleFaceCount).c_str());
+        }
         WorkspaceAppearance::ConstructTruncatedText(
             Surface,
             FontWeightClass::Regular,
@@ -1031,6 +1053,10 @@ void UVOutlinerPanel::Render(
     float SegX = SpecBar.X;
     for (const auto& Layer : Session->Asset.Layers.InspectLayers())
     {
+        if (!Layer.PackingApplicable)
+        {
+            continue;
+        }
         const float SegW = std::clamp(Layer.TargetSharePercent * 0.01f, 0.0f, 1.0f) * SpecBar.Width;
         if (SegW > 0.5f)
         {

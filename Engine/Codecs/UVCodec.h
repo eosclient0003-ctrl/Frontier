@@ -12,6 +12,7 @@
 #include "Engine/Codecs/RevisionCodec.h"
 #include "Engine/Codecs/SpaceContainerCodec.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -33,15 +34,29 @@ struct UVTileDescriptor
     double   GutterPaddingPixels    = 8.0;   // [px]   - Inter-island bleed margin inside this UVTile
 };
 
+struct UVPriorityLayerDescriptor
+{
+    uint16_t              LayerOrdinal       = 1u;
+    std::string           LayerTitle         { "Layer 1" };
+    std::array<float, 3u> LinearTintRGB      {{ 0.937f, 0.957f, 0.812f }};
+    float                 TargetSharePercent = 25.0f;
+    uint32_t              TargetUDIMNumber   = 0u;
+    bool                  PackingApplicable  = true;
+};
+
 struct UVSpaceDocumentModel
 {
-    std::string                   DocumentTitle                    { "AssetParameterization" }; // [-]  - .UVSpace document title
-    uint32_t                      GridColumns                      = 10u;                       // [col]- UDIM horizontal row width (standard 10)
-    double                        ReferenceScaleMeters             = 1.0;                       // [m]  - Real-world reference metric scale
-    float                         SplitRatioNormalized             = 0.50f;                     // [0-1] - Combined 2D/3D viewport split preference
-    float                         CentralDockSplitRatioNormalized  = 0.50f;                     // [0-1] - Dedicated docked 2D/3D pane split preference
-    std::vector<UVTileDescriptor> Tiles                {};                          // [-]  - .UVTile layout descriptors
-    std::vector<float>            ParameterizedUVPairs {};                          // [uv] - 64B-aligned [u0, v0, u1, v1...] stream
+    std::string                       DocumentTitle                    { "AssetParameterization" }; // [-]  - .UVSpace document title
+    uint32_t                          GridColumns                      = 10u;                       // [col]- UDIM horizontal row width (standard 10)
+    double                            ReferenceScaleMeters             = 1.0;                       // [m]  - Real-world reference metric scale
+    float                             SplitRatioNormalized             = 0.50f;                     // [0-1] - Combined 2D/3D viewport split preference
+    float                             CentralDockSplitRatioNormalized  = 0.50f;                     // [0-1] - Dedicated docked 2D/3D pane split preference
+    std::vector<UVTileDescriptor>     Tiles                            {};                          // [-]  - .UVTile layout descriptors
+    std::vector<float>                ParameterizedUVPairs             {};                          // [uv] - 64B-aligned [u0, v0, u1, v1...] stream
+    bool                              HasPriorityLayerAuthoringData    = false;                      // [-]  - False for compatible legacy documents with no layer section
+    uint16_t                          NextPriorityLayerOrdinal         = 1u;                         // [idx]- Next persistent 1-based layer ordinal
+    std::vector<UVPriorityLayerDescriptor> PriorityLayers              {};                          // [-]  - Layer names, tints, packing share/UDIM/applicability settings
+    std::vector<uint16_t>             FacePriorityLayerOrdinals        {};                          // [idx]- One priority-layer ordinal per polygon face
 };
 
 class UVEncoder

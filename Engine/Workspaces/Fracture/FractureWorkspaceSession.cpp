@@ -1221,6 +1221,45 @@ void FractureWorkspaceSession::ApplyCameraView(uint32_t ViewIndex) noexcept
     Camera.TargetWorld = { 0.0f, 0.0f, FocusZ };
 }
 
+void FractureWorkspaceSession::SynchronizeCameraFromScene(
+    Mathematics::Axis3D SceneCameraOrigin,
+    Mathematics::Axis3D SceneCameraTarget,
+    float               SceneVerticalFovRadians) noexcept
+{
+    if (!UsesExternalSourceNetwork ||
+        !std::isfinite(SceneCameraOrigin.X) || !std::isfinite(SceneCameraOrigin.Y) || !std::isfinite(SceneCameraOrigin.Z) ||
+        !std::isfinite(SceneCameraTarget.X) || !std::isfinite(SceneCameraTarget.Y) || !std::isfinite(SceneCameraTarget.Z))
+    {
+        return;
+    }
+
+    const Mathematics::Axis3D RebasedOrigin =
+        SceneCameraOrigin - SourceWorldCentroidM + RenderOptions.SolidWorldOffsetM;
+    const Mathematics::Axis3D RebasedTarget =
+        SceneCameraTarget - SourceWorldCentroidM + RenderOptions.SolidWorldOffsetM;
+    const Mathematics::Axis3D OrbitOffset = RebasedOrigin - RebasedTarget;
+    const float Distance = std::sqrt(Mathematics::EvaluateDot(OrbitOffset, OrbitOffset));
+    if (!std::isfinite(Distance) || Distance <= 1.0e-5f)
+    {
+        return;
+    }
+
+    Camera.TargetWorld = RebasedTarget;
+    Camera.DistanceM = std::clamp(Distance, 0.35f, 2500.0f);
+    Camera.YawRadians = std::atan2(OrbitOffset.X, -OrbitOffset.Y);
+    Camera.PitchRadians = std::clamp(
+        std::asin(std::clamp(OrbitOffset.Z / Distance, -0.995f, 0.995f)),
+        -1.48f,
+        1.48f);
+    if (std::isfinite(SceneVerticalFovRadians) && SceneVerticalFovRadians > 0.0f)
+    {
+        Camera.VerticalFovDeg = std::clamp(
+            SceneVerticalFovRadians * Frontier::Constants::RadToDegFloat,
+            10.0f,
+            150.0f);
+    }
+}
+
 void FractureWorkspaceSession::RebuildSourceGeometry()
 {
     if (UsesExternalSourceNetwork)
@@ -2373,6 +2412,13 @@ uint64_t FractureWorkspaceSession::ComputeViewportRenderSignature() const noexce
     Mix(static_cast<uint64_t>(std::lround(Camera.YawRadians * 1000.0f)));
     Mix(static_cast<uint64_t>(std::lround(Camera.PitchRadians * 1000.0f)));
     Mix(static_cast<uint64_t>(std::lround(Camera.DistanceM * 1000.0f)));
+    Mix(static_cast<uint64_t>(static_cast<int64_t>(std::llround(Camera.TargetWorld.X * 10000.0f))));
+    Mix(static_cast<uint64_t>(static_cast<int64_t>(std::llround(Camera.TargetWorld.Y * 10000.0f))));
+    Mix(static_cast<uint64_t>(static_cast<int64_t>(std::llround(Camera.TargetWorld.Z * 10000.0f))));
+    Mix(static_cast<uint64_t>(std::lround(Camera.VerticalFovDeg * 1000.0f)));
+    Mix(static_cast<uint64_t>(static_cast<int64_t>(std::llround(RenderOptions.SolidWorldOffsetM.X * 10000.0f))));
+    Mix(static_cast<uint64_t>(static_cast<int64_t>(std::llround(RenderOptions.SolidWorldOffsetM.Y * 10000.0f))));
+    Mix(static_cast<uint64_t>(static_cast<int64_t>(std::llround(RenderOptions.SolidWorldOffsetM.Z * 10000.0f))));
     for (bool Flag : FragmentVisibleFlags)
     {
         Mix(Flag ? 1ull : 0ull);

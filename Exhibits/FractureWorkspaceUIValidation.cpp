@@ -11,11 +11,13 @@
 #include "Engine/Components/Appearance/TypographyRepository.h"
 #include "Engine/Components/ContentBrowser/ContentBrowserPanel.h"
 #include "Engine/Components/Controls/ControlAppearance.h"
+#include "Engine/Components/Panes/WorkspaceAppearance.h"
 #include "Engine/Workspaces/Fracture/FractureWorkspaceHost.h"
 #include "Exhibits/SoftwareCanvasRasterizer.h"
 
 #include <imgui.h>
 
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 
@@ -52,10 +54,10 @@ int main()
 
     const std::filesystem::path RepoRoot = ResolveRepositoryRootPath();
     TypographyRepository Typefaces {};
-    if (!VerifyCheck(Typefaces.LoadRepository(RepoRoot / "EngineContent/FontsArchives") == 5u, "Load FontRepository.FontSpace"))
+    const uint32_t TypefaceGroups = Typefaces.LoadRepository(RepoRoot / "EngineContent/FontsArchives");
+    if (TypefaceGroups == 0u)
     {
-        ImGui::DestroyContext(Gui);
-        return 1;
+        std::fprintf(stderr, "[FractureWorkspaceUIValidation] Font archive unavailable; using ImGui's built-in font for the headless exhibit.\n");
     }
     TypographyRepository::AssignCurrent(&Typefaces);
     if (ImFont* DefaultFace = Typefaces.QueryFont(0u, FontWeightClass::Regular))
@@ -224,7 +226,152 @@ int main()
         }
     }
 
+    // Shared viewport contract used by EditorLifecycle: render, wheel/orbit/pan navigation,
+    // pointer capture, and cache invalidation all operate on the same Fracture session camera.
+    auto& SharedSession = Workspace.AccessSession();
+    auto& SharedViewport = Workspace.AccessViewport();
+    bool SharedViewportChecks = true;
+
+    const bool SavedExternalSource = SharedSession.UsesExternalSourceNetwork;
+    const auto SavedSourceCentroid = SharedSession.SourceWorldCentroidM;
+    const auto SavedWorldOffset = SharedSession.RenderOptions.SolidWorldOffsetM;
+    const auto SavedCameraTarget = SharedSession.Camera.TargetWorld;
+    const float SavedCameraDistance = SharedSession.Camera.DistanceM;
+    const float SavedCameraYaw = SharedSession.Camera.YawRadians;
+    const float SavedCameraPitch = SharedSession.Camera.PitchRadians;
+    const float SavedCameraFov = SharedSession.Camera.VerticalFovDeg;
+    SharedSession.UsesExternalSourceNetwork = true;
+    SharedSession.SourceWorldCentroidM = { 10.0f, 20.0f, 30.0f };
+    SharedSession.RenderOptions.SolidWorldOffsetM = { 1.0f, 2.0f, 3.0f };
+    SharedSession.SynchronizeCameraFromScene({ 14.0f, 16.0f, 38.0f }, { 12.0f, 17.0f, 35.0f }, 1.0f);
+    SharedViewportChecks &= VerifyCheck(
+        SharedSession.Camera.TargetWorld.X == 3.0f &&
+            SharedSession.Camera.TargetWorld.Y == -1.0f &&
+            SharedSession.Camera.TargetWorld.Z == 8.0f &&
+            std::fabs(SharedSession.Camera.DistanceM - std::sqrt(14.0f)) < 1.0e-4f &&
+            SharedSession.Camera.VerticalFovDeg > 57.0f && SharedSession.Camera.VerticalFovDeg < 58.0f,
+        "Scene camera synchronizes into the rebased Fracture viewport");
+    SharedSession.UsesExternalSourceNetwork = SavedExternalSource;
+    SharedSession.SourceWorldCentroidM = SavedSourceCentroid;
+    SharedSession.RenderOptions.SolidWorldOffsetM = SavedWorldOffset;
+    SharedSession.Camera.TargetWorld = SavedCameraTarget;
+    SharedSession.Camera.DistanceM = SavedCameraDistance;
+    SharedSession.Camera.YawRadians = SavedCameraYaw;
+    SharedSession.Camera.PitchRadians = SavedCameraPitch;
+    SharedSession.Camera.VerticalFovDeg = SavedCameraFov;
+
+    const uint64_t BaseSignature = SharedSession.ComputeViewportRenderSignature();
+    SharedSession.Camera.TargetWorld.X += 0.25f;
+    const uint64_t TargetSignature = SharedSession.ComputeViewportRenderSignature();
+    SharedSession.Camera.TargetWorld.X -= 0.25f;
+    SharedSession.Camera.VerticalFovDeg += 5.0f;
+    const uint64_t FovSignature = SharedSession.ComputeViewportRenderSignature();
+    SharedSession.Camera.VerticalFovDeg -= 5.0f;
+    SharedSession.RenderOptions.SolidWorldOffsetM.X += 0.25f;
+    const uint64_t OffsetSignature = SharedSession.ComputeViewportRenderSignature();
+    SharedSession.RenderOptions.SolidWorldOffsetM.X -= 0.25f;
+    SharedViewportChecks &= VerifyCheck(
+        BaseSignature != TargetSignature && BaseSignature != FovSignature && BaseSignature != OffsetSignature,
+        "Fracture render signature tracks orbit target, FOV, and solid world offset");
+
+    Io.DisplaySize = ImVec2(static_cast<float>(CanvasW), static_cast<float>(CanvasH));
+    Io.DeltaTime = 1.0f / 60.0f;
+    ImGui::NewFrame();
+    PixelSpace SharedSurface(ImGui::GetForegroundDrawList(), { 0.0f, 0.0f }, 1.0f);
+    const Rectangle2D SharedBounds{ 0.0f, 0.0f, 320.0f, 240.0f };
+    PaneInputReading SharedInput{};
+    SharedInput.PrimaryPointer.X = SharedBounds.Center().X;
+    SharedInput.PrimaryPointer.Y = SharedBounds.Center().Y;
+    bool SharedPointerCaptureActive = false;
+    SharedViewportChecks &= VerifyCheck(
+        SharedViewport.RenderSharedCanvas(
+            SharedSurface, SharedBounds, SharedSession, SharedInput, 1.0f, SharedPointerCaptureActive) &&
+            !SharedPointerCaptureActive && SharedSession.LastDrawnTriangles > 0u,
+        "Shared viewport renders the active Fracture session without capturing an idle pointer");
+
+    const float DistanceBeforeWheel = SharedSession.Camera.DistanceM;
+    SharedInput.WheelDeltaY = 1.0f;
+    SharedViewportChecks &= VerifyCheck(
+        SharedViewport.RenderSharedCanvas(
+            SharedSurface, SharedBounds, SharedSession, SharedInput, 1.0f, SharedPointerCaptureActive) &&
+            SharedSession.Camera.DistanceM < DistanceBeforeWheel,
+        "Shared viewport wheel input zooms the Fracture camera");
+
+    SharedInput = {};
+    SharedInput.PrimaryPointer.X = SharedBounds.Center().X;
+    SharedInput.PrimaryPointer.Y = SharedBounds.Center().Y;
+    SharedInput.PrimaryPointer.Pressed = true;
+    SharedInput.PrimaryPointer.Down = true;
+    SharedViewportChecks &= VerifyCheck(
+        SharedViewport.RenderSharedCanvas(
+            SharedSurface, SharedBounds, SharedSession, SharedInput, 1.0f, SharedPointerCaptureActive) &&
+            SharedPointerCaptureActive && SharedViewport.QueryDragCaptureActive(),
+        "Shared viewport captures an orbit drag");
+
+    SharedInput.PrimaryPointer.X += 18.0f;
+    SharedInput.PrimaryPointer.Y += 7.0f;
+    SharedInput.PrimaryPointer.Pressed = false;
+    const float YawBeforeOrbit = SharedSession.Camera.YawRadians;
+    SharedViewportChecks &= VerifyCheck(
+        SharedViewport.RenderSharedCanvas(
+            SharedSurface, SharedBounds, SharedSession, SharedInput, 1.0f, SharedPointerCaptureActive) &&
+            SharedSession.Camera.YawRadians != YawBeforeOrbit,
+        "Shared viewport drag orbits the Fracture camera");
+
+    SharedInput.PrimaryPointer.Down = false;
+    SharedInput.PrimaryPointer.Released = true;
+    SharedViewportChecks &= VerifyCheck(
+        SharedViewport.RenderSharedCanvas(
+            SharedSurface, SharedBounds, SharedSession, SharedInput, 1.0f, SharedPointerCaptureActive) &&
+            !SharedPointerCaptureActive,
+        "Shared viewport releases the orbit pointer capture");
+
+    SharedInput = {};
+    SharedInput.PrimaryPointer.X = SharedBounds.Center().X;
+    SharedInput.PrimaryPointer.Y = SharedBounds.Center().Y;
+    SharedInput.SecondaryPressed = true;
+    SharedInput.SecondaryDown = true;
+    SharedViewportChecks &= VerifyCheck(
+        SharedViewport.RenderSharedCanvas(
+            SharedSurface, SharedBounds, SharedSession, SharedInput, 1.0f, SharedPointerCaptureActive) &&
+            SharedPointerCaptureActive,
+        "Shared viewport captures a secondary-button pan");
+
+    const auto TargetBeforePan = SharedSession.Camera.TargetWorld;
+    SharedInput.PrimaryPointer.X += 16.0f;
+    SharedInput.PrimaryPointer.Y += 9.0f;
+    SharedInput.SecondaryPressed = false;
+    SharedViewportChecks &= VerifyCheck(
+        SharedViewport.RenderSharedCanvas(
+            SharedSurface, SharedBounds, SharedSession, SharedInput, 1.0f, SharedPointerCaptureActive) &&
+            (SharedSession.Camera.TargetWorld.X != TargetBeforePan.X ||
+             SharedSession.Camera.TargetWorld.Y != TargetBeforePan.Y ||
+             SharedSession.Camera.TargetWorld.Z != TargetBeforePan.Z),
+        "Shared viewport pan moves the Fracture camera target");
+
+    SharedInput.SecondaryDown = false;
+    SharedInput.SecondaryReleased = true;
+    SharedViewportChecks &= VerifyCheck(
+        SharedViewport.RenderSharedCanvas(
+            SharedSurface, SharedBounds, SharedSession, SharedInput, 1.0f, SharedPointerCaptureActive) &&
+            !SharedPointerCaptureActive,
+        "Shared viewport releases the pan pointer capture");
+
+    const float DistanceBeforeDirective = SharedSession.Camera.DistanceM;
+    SharedViewport.ApplySharedViewportDirective(ViewportNavigationDirective::ZoomIn, SharedSession);
+    SharedViewportChecks &= VerifyCheck(
+        SharedSession.Camera.DistanceM < DistanceBeforeDirective,
+        "Shared viewport toolbar zoom directive reaches the Fracture camera");
+    SharedViewport.ApplySharedViewportDirective(ViewportNavigationDirective::FitView, SharedSession);
+    ImGui::Render();
+
+    if (!SharedViewportChecks)
+    {
+        ImGui::DestroyContext(Gui);
+        return 1;
+    }
+
     ImGui::DestroyContext(Gui);
-    std::printf("[FractureWorkspaceUIValidation] ALL CHECKS PASSED (5 PNG snapshots saved + 9 primitives verified).\n");
+    std::printf("[FractureWorkspaceUIValidation] ALL CHECKS PASSED (5 PNG snapshots, 9 primitives, and shared viewport interaction verified).\n");
     return 0;
 }

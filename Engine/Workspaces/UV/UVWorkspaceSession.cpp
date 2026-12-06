@@ -24,7 +24,7 @@ namespace
 {
 
 constexpr uint32_t AuthoringSnapshotMagic   = 0x5556534Eu; // 'UVSN'
-constexpr uint32_t AuthoringSnapshotVersion = 1u;
+constexpr uint32_t AuthoringSnapshotVersion = 2u;
 
 struct UVTriangle2D
 {
@@ -328,7 +328,7 @@ bool UVWorkspaceSession::LoadSceneGeometry(
         0u);
     std::vector<uint32_t> AllFaceIndices(SceneAsset.Network.Faces.size());
     std::iota(AllFaceIndices.begin(), AllFaceIndices.end(), 0u);
-    SceneAsset.Layers.AssignFacesToLayer(SceneAsset.Network, AllFaceIndices, SceneGeometryLayer);
+    (void)SceneAsset.Layers.AssignFacesToLayer(SceneAsset.Network, AllFaceIndices, SceneGeometryLayer);
 
     Asset = std::move(SceneAsset);
     SceneGeometrySelectionPromptVisible = false;
@@ -422,7 +422,11 @@ void UVWorkspaceSession::BindSelectionToPriorityLayer(uint16_t LayerOrdinal)
     {
         return;
     }
-    Asset.Layers.AssignFacesToLayer(Asset.Network, SelectedFaces, LayerOrdinal);
+    if (!Asset.Layers.AssignFacesToLayer(Asset.Network, SelectedFaces, LayerOrdinal))
+    {
+        Asset.Layers.SynchronizePartitions(Asset.Network, RootInstanceToken);
+        return;
+    }
     Asset.Layers.SynchronizePartitions(Asset.Network, RootInstanceToken);
     RecordUVRevisionStep("BindSelectionToLayer");
     SyncNetworkToGPU();
@@ -433,20 +437,40 @@ void UVWorkspaceSession::BindSelectionToPriorityLayer(uint16_t LayerOrdinal)
 uint16_t UVWorkspaceSession::CreatePriorityLayer(
     std::string_view      Title,
     Mathematics::Scalar3D LinearTint,
-    float                 InitialSharePercent)
+    float                 InitialSharePercent,
+    bool                  PackingApplicable)
 {
     const float    Available = Asset.Layers.DeriveRemainderSharePercent();
-    const float    Clamped   = std::min(InitialSharePercent, Available);
-    const uint16_t NewOrd    = Asset.Layers.ConstructLayer(Title, LinearTint, Clamped);
-
-    // If user currently has faces selected, assign them into the new layer immediately
-    const auto SelectedFaces = SelectionMask.CollectSelectedFaces();
-    if (!SelectedFaces.empty() && SelectedLayerOrdinal == 0u)
+    const float    Requested = std::clamp(std::isfinite(InitialSharePercent) ? InitialSharePercent : 0.0f, 0.0f, 100.0f);
+    const float    Clamped = PackingApplicable ? std::min(Requested, Available) : Requested;
+    const uint16_t NewOrd = Asset.Layers.ConstructLayer(Title, LinearTint, Clamped, 0u, PackingApplicable);
+    if (NewOrd == 0u)
     {
-        Asset.Layers.AssignFacesToLayer(Asset.Network, SelectedFaces, NewOrd);
-        Asset.Layers.SynchronizePartitions(Asset.Network, RootInstanceToken);
+        return 0u;
     }
-    SelectPriorityLayer(NewOrd);
+
+    // Creating a layer must not discard an active face selection. The Outliner row's bind control
+    // consumes that selection; only the remainder case auto-binds it at creation time.
+    const auto SelectedFaces = SelectionMask.CollectSelectedFaces();
+    if (!SelectedFaces.empty())
+    {
+        if (SelectedLayerOrdinal == 0u)
+        {
+            (void)Asset.Layers.AssignFacesToLayer(Asset.Network, SelectedFaces, NewOrd);
+            Asset.Layers.SynchronizePartitions(Asset.Network, RootInstanceToken);
+        }
+        SelectedLayerOrdinal = NewOrd;
+        SpatialSelectionActive = true;
+        const uint16_t ActiveLayerForDisplay = SelectionMode == UVSelectionMode::Layers ? NewOrd : UINT16_MAX;
+        RenderOptions3D.ActiveLayerOrdinal = ActiveLayerForDisplay;
+        RenderOptions2D.ActiveLayerOrdinal = ActiveLayerForDisplay;
+        RefreshGizmoAnchorsFromSelection();
+        SynchronizeSelectionToGPU();
+    }
+    else
+    {
+        SelectPriorityLayer(NewOrd);
+    }
     RecordUVRevisionStep("CreatePriorityLayer");
     SyncNetworkToGPU();
     return NewOrd;
@@ -484,7 +508,11 @@ uint16_t UVWorkspaceSession::DuplicateSelectedLayer()
     {
         return 0u;
     }
-    return CreatePriorityLayer(Source->LayerTitle + " Copy", Source->LinearTintRGB, std::min(15.0f, Source->TargetSharePercent));
+    return CreatePriorityLayer(
+        Source->LayerTitle + " Copy",
+        Source->LinearTintRGB,
+        std::min(15.0f, Source->TargetSharePercent),
+        Source->PackingApplicable);
 }
 
 bool UVWorkspaceSession::DeleteSelectedLayer()
@@ -546,7 +574,7 @@ void UVWorkspaceSession::AdjustSelectedLayerShare(float RequestedSharePercent, b
     float OtherSum = 0.0f;
     for (const auto& Entry : Asset.Layers.InspectLayers())
     {
-        if (Entry.LayerOrdinal != SelectedLayerOrdinal)
+        if (Entry.PackingApplicable && Entry.LayerOrdinal != SelectedLayerOrdinal)
         {
             OtherSum += Entry.TargetSharePercent;
         }
@@ -558,6 +586,38 @@ void UVWorkspaceSession::AdjustSelectedLayerShare(float RequestedSharePercent, b
         RecordUVRevisionStep("AdjustLayerShare");
     }
     FramebuffersDirty = true;
+}
+
+bool UVWorkspaceSession::SetLayerPackingApplicable(uint16_t LayerOrdinal, bool Applicable, bool RecordRevision)
+{
+    auto* Layer = Asset.Layers.ResolveLayer(LayerOrdinal);
+    if (Layer == nullptr || Layer->PackingApplicable == Applicable)
+    {
+        return false;
+    }
+
+    if (Applicable)
+    {
+        float OtherApplicableShare = 0.0f;
+        for (const auto& Candidate : Asset.Layers.InspectLayers())
+        {
+            if (Candidate.LayerOrdinal != LayerOrdinal && Candidate.PackingApplicable)
+            {
+                OtherApplicableShare += Candidate.TargetSharePercent;
+            }
+        }
+        Layer->TargetSharePercent = std::clamp(
+            Layer->TargetSharePercent,
+            0.0f,
+            std::max(0.0f, 100.0f - OtherApplicableShare));
+    }
+    Layer->PackingApplicable = Applicable;
+    if (RecordRevision)
+    {
+        RecordUVRevisionStep(Applicable ? "EnableLayerPacking" : "DisableLayerPacking");
+    }
+    FramebuffersDirty = true;
+    return true;
 }
 
 bool UVWorkspaceSession::MoveSelectedLayerToUDIM(uint32_t TargetUDIMNumber)
@@ -2138,6 +2198,7 @@ std::vector<std::byte> UVWorkspaceSession::CaptureAuthoringSnapshot() const
         Frontier::Serialization::AppendPodBytes(Buffer, Layer.LayerOrdinal);
         Frontier::Serialization::AppendPodBytes(Buffer, Layer.TargetSharePercent);
         Frontier::Serialization::AppendPodBytes(Buffer, Layer.TargetUDIMNumber);
+        Frontier::Serialization::AppendPodBytes(Buffer, static_cast<uint8_t>(Layer.PackingApplicable ? 1u : 0u));
         Frontier::Serialization::AppendPodBytes(Buffer, Layer.LinearTintRGB);
         AppendString(Buffer, Layer.LayerTitle);
     }
@@ -2160,7 +2221,7 @@ bool UVWorkspaceSession::ApplyAuthoringSnapshot(std::span<const std::byte> Snaps
     uint32_t SavedActiveUDIM = 1001u;
 
     if (!Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, Magic) || Magic != AuthoringSnapshotMagic ||
-        !Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, Version) || Version != AuthoringSnapshotVersion ||
+        !Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, Version) || Version < 1u || Version > AuthoringSnapshotVersion ||
         !Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, VertCount) || VertCount != Asset.Network.Vertices.size() ||
         !Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, EdgeCount) || EdgeCount != Asset.Network.Edges.size() ||
         !Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, FaceCount) || FaceCount != Asset.Network.Faces.size() ||
@@ -2210,8 +2271,20 @@ bool UVWorkspaceSession::ApplyAuthoringSnapshot(std::span<const std::byte> Snaps
     {
         if (!Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, SavedLayers[I].LayerOrdinal) ||
             !Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, SavedLayers[I].TargetSharePercent) ||
-            !Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, SavedLayers[I].TargetUDIMNumber) ||
-            !Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, SavedLayers[I].LinearTintRGB) ||
+            !Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, SavedLayers[I].TargetUDIMNumber))
+        {
+            return false;
+        }
+        if (Version >= 2u)
+        {
+            uint8_t PackingApplicable = 1u;
+            if (!Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, PackingApplicable) || PackingApplicable > 1u)
+            {
+                return false;
+            }
+            SavedLayers[I].PackingApplicable = PackingApplicable != 0u;
+        }
+        if (!Frontier::Serialization::ReadPodBytes(SnapshotBytes, Cursor, SavedLayers[I].LinearTintRGB) ||
             !ReadString(SnapshotBytes, Cursor, SavedLayers[I].LayerTitle))
         {
             return false;
@@ -2465,6 +2538,25 @@ bool UVWorkspaceSession::SaveUVSpaceDocument(
         Model.Tiles.push_back({ 0, 0, 1001u, static_cast<double>(Prefs.TargetTexelDensity), static_cast<double>(Prefs.IslandMarginPixels) });
     }
 
+    Model.HasPriorityLayerAuthoringData = true;
+    Model.NextPriorityLayerOrdinal = Asset.Layers.QueryNextLayerOrdinal();
+    for (const GeometrySpace::PriorityAllocationLayer& Layer : Asset.Layers.InspectLayers())
+    {
+        Model.PriorityLayers.push_back({
+            Layer.LayerOrdinal,
+            Layer.LayerTitle,
+            {{ Layer.LinearTintRGB.X, Layer.LinearTintRGB.Y, Layer.LinearTintRGB.Z }},
+            Layer.TargetSharePercent,
+            Layer.TargetUDIMNumber,
+            Layer.PackingApplicable,
+        });
+    }
+    Model.FacePriorityLayerOrdinals.reserve(Asset.Network.Faces.size());
+    for (const GeometrySpace::Face& Face : Asset.Network.Faces)
+    {
+        Model.FacePriorityLayerOrdinals.push_back(Face.PriorityLayerOrdinal);
+    }
+
     Model.ParameterizedUVPairs = Asset.Network.ExtractParameterizedUVStream();
     return Codecs::UVCodec::Encoder::EncodeToFile(TargetPath, Model, OutDiagnostic, &RevisionHistory);
 }
@@ -2477,6 +2569,28 @@ bool UVWorkspaceSession::LoadUVSpaceDocument(
     if (!Codecs::UVCodec::Decoder::DecodeFromFile(SourcePath, LoadedModel, OutDiagnostic, &RevisionHistory))
     {
         return false;
+    }
+
+    if (LoadedModel.HasPriorityLayerAuthoringData)
+    {
+        if (LoadedModel.FacePriorityLayerOrdinals.size() != Asset.Network.Faces.size())
+        {
+            OutDiagnostic = "FacePriorityLayerOrdinals count does not match active PolygonNetwork::Faces.";
+            return false;
+        }
+        std::vector<uint8_t> KnownLayerOrdinals(static_cast<std::size_t>(UINT16_MAX) + 1u, 0u);
+        for (const Codecs::UVPriorityLayerDescriptor& Layer : LoadedModel.PriorityLayers)
+        {
+            KnownLayerOrdinals[Layer.LayerOrdinal] = 1u;
+        }
+        for (const uint16_t LayerOrdinal : LoadedModel.FacePriorityLayerOrdinals)
+        {
+            if (LayerOrdinal != 0u && KnownLayerOrdinals[LayerOrdinal] == 0u)
+            {
+                OutDiagnostic = "FacePriorityLayerOrdinals references an unknown priority layer.";
+                return false;
+            }
+        }
     }
 
     if (!Asset.Network.ApplyParameterizedUVStream(LoadedModel.ParameterizedUVPairs))
@@ -2505,6 +2619,54 @@ bool UVWorkspaceSession::LoadUVSpaceDocument(
 
     SceneGeometrySelectionPromptVisible = false;
     BaselineUVPairs = LoadedModel.ParameterizedUVPairs;
+
+    if (LoadedModel.HasPriorityLayerAuthoringData)
+    {
+        std::vector<GeometrySpace::PriorityAllocationLayer> RestoredLayers{};
+        RestoredLayers.reserve(LoadedModel.PriorityLayers.size());
+        for (const Codecs::UVPriorityLayerDescriptor& Descriptor : LoadedModel.PriorityLayers)
+        {
+            GeometrySpace::PriorityAllocationLayer Layer{};
+            Layer.LayerOrdinal = Descriptor.LayerOrdinal;
+            Layer.LayerTitle = Descriptor.LayerTitle;
+            Layer.LinearTintRGB = {
+                Descriptor.LinearTintRGB[0],
+                Descriptor.LinearTintRGB[1],
+                Descriptor.LinearTintRGB[2],
+            };
+            Layer.TargetSharePercent = Descriptor.TargetSharePercent;
+            Layer.TargetUDIMNumber = Descriptor.TargetUDIMNumber;
+            Layer.PackingApplicable = Descriptor.PackingApplicable;
+            RestoredLayers.push_back(std::move(Layer));
+        }
+        Asset.Layers.RestoreLayers(RestoredLayers, LoadedModel.NextPriorityLayerOrdinal);
+
+        bool AssignmentsChanged = false;
+        for (std::size_t FaceIndex = 0u; FaceIndex < Asset.Network.Faces.size(); ++FaceIndex)
+        {
+            const uint16_t LayerOrdinal = LoadedModel.FacePriorityLayerOrdinals[FaceIndex];
+            if (Asset.Network.Faces[FaceIndex].PriorityLayerOrdinal != LayerOrdinal)
+            {
+                Asset.Network.Faces[FaceIndex].PriorityLayerOrdinal = LayerOrdinal;
+                AssignmentsChanged = true;
+            }
+        }
+        if (AssignmentsChanged)
+        {
+            ++Asset.Network.UVRevision;
+        }
+        if (SelectedLayerOrdinal != 0u && Asset.Layers.InspectLayer(SelectedLayerOrdinal) == nullptr)
+        {
+            const auto RestoredLayerSpan = Asset.Layers.InspectLayers();
+            SelectedLayerOrdinal = RestoredLayerSpan.empty() ? 0u : RestoredLayerSpan.front().LayerOrdinal;
+        }
+        const uint16_t ActiveLayerForDisplay = SelectionMode == UVSelectionMode::Layers
+            ? SelectedLayerOrdinal
+            : UINT16_MAX;
+        RenderOptions3D.ActiveLayerOrdinal = ActiveLayerForDisplay;
+        RenderOptions2D.ActiveLayerOrdinal = ActiveLayerForDisplay;
+    }
+
     if (RevisionHistory.QueryLiveStepCount() <= 1u)
     {
         BaselineSnapshotBytes = CaptureAuthoringSnapshot();

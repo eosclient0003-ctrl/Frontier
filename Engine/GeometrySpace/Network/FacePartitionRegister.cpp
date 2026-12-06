@@ -24,15 +24,23 @@ uint16_t FacePartitionRegister::ConstructLayer(
     std::string_view      Title,
     Mathematics::Scalar3D LinearTintRGB,
     float                 TargetSharePercent,
-    uint32_t              TargetUDIMNumber)
+    uint32_t              TargetUDIMNumber,
+    bool                  PackingApplicable)
 {
+    // UINT16_MAX is the exhausted sentinel because the persistent format stores the next
+    // ordinal in a uint16_t. Never wrap to ordinal zero or collide with an existing layer.
+    if (NextLayerOrdinal == 0u || NextLayerOrdinal == UINT16_MAX)
+    {
+        return 0u;
+    }
     const uint16_t AssignedOrdinal = NextLayerOrdinal++;
     PriorityAllocationLayer Entry {};
     Entry.LayerOrdinal       = AssignedOrdinal;
     Entry.LayerTitle         = Title.empty() ? ("Layer " + std::to_string(AssignedOrdinal)) : std::string(Title);
     Entry.LinearTintRGB      = LinearTintRGB;
-    Entry.TargetSharePercent = std::clamp(TargetSharePercent, 0.0f, 100.0f);
+    Entry.TargetSharePercent = std::clamp(std::isfinite(TargetSharePercent) ? TargetSharePercent : 0.0f, 0.0f, 100.0f);
     Entry.TargetUDIMNumber   = TargetUDIMNumber;
+    Entry.PackingApplicable  = PackingApplicable;
     Layers.push_back(std::move(Entry));
 
     SynchronizedRevision = 0ull;
@@ -68,11 +76,16 @@ bool FacePartitionRegister::RemoveLayer(PolygonNetwork& Network, uint16_t LayerO
     return true;
 }
 
-void FacePartitionRegister::AssignFacesToLayer(
+bool FacePartitionRegister::AssignFacesToLayer(
     PolygonNetwork&           Network,
     std::span<const uint32_t> TargetFaceIndices,
     uint16_t                  LayerOrdinal) noexcept
 {
+    if (LayerOrdinal != 0u && ResolveLayer(LayerOrdinal) == nullptr)
+    {
+        return false;
+    }
+
     bool AnyChanged = false;
     for (const uint32_t FaceIndex : TargetFaceIndices)
     {
@@ -87,6 +100,7 @@ void FacePartitionRegister::AssignFacesToLayer(
         ++Network.UVRevision;
         SynchronizedRevision = 0ull;
     }
+    return AnyChanged;
 }
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -209,12 +223,13 @@ void FacePartitionRegister::RestoreLayers(
     uint16_t                                 SavedNextOrdinal)
 {
     Layers.assign(SavedLayers.begin(), SavedLayers.end());
-    uint16_t HighestOrdinal = 0u;
+    uint32_t HighestOrdinal = 0u;
     for (const PriorityAllocationLayer& Entry : Layers)
     {
-        HighestOrdinal = std::max(HighestOrdinal, Entry.LayerOrdinal);
+        HighestOrdinal = std::max(HighestOrdinal, static_cast<uint32_t>(Entry.LayerOrdinal));
     }
-    NextLayerOrdinal     = std::max<uint16_t>(SavedNextOrdinal, static_cast<uint16_t>(HighestOrdinal + 1u));
+    const uint32_t NextOrdinal = std::max(static_cast<uint32_t>(SavedNextOrdinal), HighestOrdinal + 1u);
+    NextLayerOrdinal = static_cast<uint16_t>(std::clamp<uint32_t>(NextOrdinal, 1u, UINT16_MAX));
     SynchronizedRevision = 0ull;
 }
 
@@ -223,7 +238,10 @@ float FacePartitionRegister::DeriveExplicitShareSum() const noexcept
     float Total = 0.0f;
     for (const PriorityAllocationLayer& Entry : Layers)
     {
-        Total += Entry.TargetSharePercent;
+        if (Entry.PackingApplicable)
+        {
+            Total += Entry.TargetSharePercent;
+        }
     }
     return Total;
 }

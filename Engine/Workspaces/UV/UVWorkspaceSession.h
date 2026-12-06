@@ -171,13 +171,18 @@ public:
 
     void     SelectPriorityLayer(uint16_t LayerOrdinal);
     void     BindSelectionToPriorityLayer(uint16_t LayerOrdinal);
-    uint16_t CreatePriorityLayer(std::string_view Title, Mathematics::Scalar3D LinearTint, float InitialSharePercent);
+    uint16_t CreatePriorityLayer(
+        std::string_view      Title,
+        Mathematics::Scalar3D LinearTint,
+        float                 InitialSharePercent,
+        bool                  PackingApplicable = true);
     void     RenameSelectedLayer(std::string_view NewTitle, bool RecordRevision = true);
     uint16_t DuplicateSelectedLayer();
     bool     DeleteSelectedLayer();
     void     AssignSelectedLayerTint(Mathematics::Scalar3D LinearTint, bool RecordRevision = true);
     void     AssignLayerTintByOrdinal(uint16_t LayerOrdinal, Mathematics::Scalar3D LinearTint, bool RecordRevision = true);
     void     AdjustSelectedLayerShare(float RequestedSharePercent, bool RecordRevision = true);
+    [[nodiscard]] bool SetLayerPackingApplicable(uint16_t LayerOrdinal, bool Applicable, bool RecordRevision = true);
     [[nodiscard]] bool MoveSelectedLayerToUDIM(uint32_t TargetUDIMNumber);
     void     ApplyMatCapToActiveSelection(uint8_t MatCapSlot, bool RecordRevision = true);
     void     ApplySurfaceAlbedoColour(Mathematics::Scalar3D SrgbColour, bool RecordRevision = true);

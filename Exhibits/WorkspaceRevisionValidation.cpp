@@ -42,6 +42,8 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -136,6 +138,25 @@ namespace
     UVSource.ReferenceScaleMeters             = 2.5;
     UVSource.SplitRatioNormalized             = 0.37f;
     UVSource.CentralDockSplitRatioNormalized  = 0.64f;
+    UVSource.HasPriorityLayerAuthoringData = true;
+    UVSource.NextPriorityLayerOrdinal = 9u;
+    UVSource.PriorityLayers.push_back({
+        1u,
+        "Shell",
+        {{ 0.75f, 0.50f, 0.25f }},
+        60.0f,
+        1002u,
+        true,
+    });
+    UVSource.PriorityLayers.push_back({
+        4u,
+        "Reference Only",
+        {{ 0.20f, 0.30f, 0.40f }},
+        22.0f,
+        1011u,
+        false,
+    });
+    UVSource.FacePriorityLayerOrdinals = { 1u, 4u, 0u, 1u, 4u };
     UVSource.Tiles.push_back({ 0, 0, UVEncoder::ComputeUDIMNumber(0, 0), 1024.0, 8.0 });
     UVSource.Tiles.push_back({ 1, 0, UVEncoder::ComputeUDIMNumber(1, 0), 1024.0, 8.0 });
     UVSource.Tiles.push_back({ 1, 1, UVEncoder::ComputeUDIMNumber(1, 1), 512.0,  4.0 });
@@ -155,7 +176,7 @@ namespace
     SpaceContainerPayload RawUVPayload{};
     if (!VerifyCondition(SpaceContainerDecoder::DecodeFromFile(LowercaseUVPath, RawUVPayload, Diagnostic), "DecodeFromFile .uvspace") ||
         !VerifyCondition((RawUVPayload.Tier2StartOffset % 64u) == 0u, "Tier2StartOffset is 64-byte aligned") ||
-        !VerifyCondition(RawUVPayload.BinarySections.size() == 3u, "3 binary sections (.UVTile + .Baseline + .Revision)"))
+        !VerifyCondition(RawUVPayload.BinarySections.size() == 4u, "4 binary sections (.UVTile + .UVLayerAssignment + .Baseline + .Revision)"))
     {
         return false;
     }
@@ -172,6 +193,17 @@ namespace
     if (!VerifyCondition(UVDecoder::ExtractModel(RawUVPayload, UVDecoded, Diagnostic, &UVDecodedRevision), "UVDecoder::ExtractModel") ||
         !VerifyCondition(UVDecoded.Tiles.size() == 3u && UVDecoded.Tiles[2].UDIMNumber == 1012u, "UDIM 1012 reconstructed") ||
         !VerifyCondition(UVDecoded.ParameterizedUVPairs.size() == 8u, "64B-aligned UV coordinate stream preserved") ||
+        !VerifyCondition(UVDecoded.HasPriorityLayerAuthoringData && UVDecoded.PriorityLayers.size() == 2u &&
+                             UVDecoded.PriorityLayers[0].LayerOrdinal == 1u &&
+                             UVDecoded.PriorityLayers[0].PackingApplicable &&
+                             UVDecoded.PriorityLayers[0].TargetUDIMNumber == 1002u &&
+                             UVDecoded.PriorityLayers[1].LayerOrdinal == 4u &&
+                             UVDecoded.PriorityLayers[1].TargetUDIMNumber == 1011u &&
+                             !UVDecoded.PriorityLayers[1].PackingApplicable &&
+                             UVDecoded.NextPriorityLayerOrdinal == 9u,
+                         "UV priority-layer metadata, applicability, and next ordinal round-trip") ||
+        !VerifyCondition(UVDecoded.FacePriorityLayerOrdinals == UVSource.FacePriorityLayerOrdinals,
+                         "UV face-to-priority-layer binary assignments round-trip") ||
         !VerifyCondition(std::fabs(UVDecoded.SplitRatioNormalized - 0.37f) < 1.0e-5f &&
                              std::fabs(UVDecoded.CentralDockSplitRatioNormalized - 0.64f) < 1.0e-5f,
                          "UV viewport and central dock split ratios round-trip") ||
@@ -180,10 +212,90 @@ namespace
         return false;
     }
 
+    SpaceContainerPayload UnknownLayerAssignmentPayload = RawUVPayload;
+    const auto AssignmentSection = std::find_if(
+        UnknownLayerAssignmentPayload.BinarySections.begin(),
+        UnknownLayerAssignmentPayload.BinarySections.end(),
+        [](const BinarySectionBlock& Section) { return Section.SubFormatTag == ".UVLayerAssignment"; });
+    if (!VerifyCondition(AssignmentSection != UnknownLayerAssignmentPayload.BinarySections.end() &&
+                             AssignmentSection->PayloadBytes.size() >= sizeof(uint16_t),
+                         "UV authoring assignment section exists for validation"))
+    {
+        return false;
+    }
+    AssignmentSection->PayloadBytes[0] = static_cast<std::byte>(5u);
+    AssignmentSection->PayloadBytes[1] = static_cast<std::byte>(0u);
+    UVSpaceDocumentModel RejectedAssignmentModel{};
+    if (!VerifyCondition(!UVDecoder::ExtractModel(
+                             UnknownLayerAssignmentPayload, RejectedAssignmentModel, Diagnostic),
+                         "UV decoder rejects face assignments to unknown layer ordinals"))
+    {
+        return false;
+    }
+
     // Verify session save/load applies both ratios and the UV host pushes the central dock ratio into its container.
     Frontier::Workspaces::UVWorkspaceSession UVSessionWriter{};
     auto& WriterPreferences = UVSessionWriter.WorkspaceConfig.AccessUVPreferences();
     WriterPreferences.SplitRatioNormalized = UVSource.SplitRatioNormalized;
+    const uint16_t SavedApplicableLayer = UVSessionWriter.CreatePriorityLayer(
+        "Persistent Applicable", { 0.70f, 0.45f, 0.25f }, 34.0f, true);
+    const uint16_t SavedRemainderLayer = UVSessionWriter.CreatePriorityLayer(
+        "Persistent Remainder", { 0.25f, 0.55f, 0.80f }, 22.0f, false);
+    if (!VerifyCondition(SavedApplicableLayer != 0u && SavedRemainderLayer != 0u,
+                         "Session constructs both packing-applicable and remainder-backed layers"))
+    {
+        return false;
+    }
+    const float ShareWithApplicableLayers = UVSessionWriter.Asset.Layers.DeriveExplicitShareSum();
+    std::array<uint32_t, 1u> ApplicableFace{{ 0u }};
+    std::array<uint32_t, 1u> RemainderFace{{ 1u }};
+    if (!VerifyCondition(UVSessionWriter.Asset.Network.Faces.size() > 1u &&
+                             UVSessionWriter.Asset.Layers.AssignFacesToLayer(
+                                 UVSessionWriter.Asset.Network, ApplicableFace, SavedApplicableLayer) &&
+                             UVSessionWriter.Asset.Layers.AssignFacesToLayer(
+                                 UVSessionWriter.Asset.Network, RemainderFace, SavedRemainderLayer),
+                         "Session assigns faces into each persisted layer"))
+    {
+        return false;
+    }
+    if (!VerifyCondition(UVSessionWriter.SetLayerPackingApplicable(SavedRemainderLayer, true, false),
+                         "Session enables an inapplicable layer for packing"))
+    {
+        return false;
+    }
+    const float EnabledRemainderShare = UVSessionWriter.Asset.Layers.DeriveExplicitShareSum();
+    if (!VerifyCondition(EnabledRemainderShare >= ShareWithApplicableLayers,
+                         "Enabling applicability adds the layer share to explicit packing budget"))
+    {
+        return false;
+    }
+    if (!VerifyCondition(UVSessionWriter.SetLayerPackingApplicable(SavedRemainderLayer, false, false) &&
+                             std::fabs(UVSessionWriter.Asset.Layers.DeriveExplicitShareSum() - ShareWithApplicableLayers) < 1.0e-3f,
+                         "Disabling applicability returns the layer share to the remainder budget"))
+    {
+        return false;
+    }
+    auto* RemainderLayerForSave = UVSessionWriter.Asset.Layers.ResolveLayer(SavedRemainderLayer);
+    if (!VerifyCondition(RemainderLayerForSave != nullptr, "Remainder-backed layer remains resolvable"))
+    {
+        return false;
+    }
+    RemainderLayerForSave->TargetUDIMNumber = 1012u;
+    auto IsSavedLayerPackingApplicable = [&]()
+    {
+        const auto* Layer = UVSessionWriter.Asset.Layers.InspectLayer(SavedRemainderLayer);
+        return Layer != nullptr && Layer->PackingApplicable;
+    };
+    if (!VerifyCondition(UVSessionWriter.SetLayerPackingApplicable(SavedRemainderLayer, true, true) &&
+                             UVSessionWriter.UndoParameterization() &&
+                             !IsSavedLayerPackingApplicable() &&
+                             UVSessionWriter.RedoParameterization() &&
+                             IsSavedLayerPackingApplicable() &&
+                             UVSessionWriter.SetLayerPackingApplicable(SavedRemainderLayer, false, true),
+                         "Authoring snapshot undo/redo preserves layer packing applicability"))
+    {
+        return false;
+    }
     WriterPreferences.CentralDockSplitRatioNormalized = UVSource.CentralDockSplitRatioNormalized;
     const std::filesystem::path SessionUVPath = ScratchDir / "session-split-preferences.UVSpace";
     if (!VerifyCondition(UVSessionWriter.SaveUVSpaceDocument(SessionUVPath, Diagnostic), "UVWorkspaceSession saves split preferences"))
@@ -199,7 +311,15 @@ namespace
         return false;
     }
     const auto& LoadedUVPreferences = UVHost.InspectSession().WorkspaceConfig.InspectUVPreferences();
-    if (!VerifyCondition(
+    const auto* LoadedApplicableLayer = UVHost.InspectSession().Asset.Layers.InspectLayer(SavedApplicableLayer);
+    const auto* LoadedRemainderLayer = UVHost.InspectSession().Asset.Layers.InspectLayer(SavedRemainderLayer);
+    if (!VerifyCondition(LoadedApplicableLayer != nullptr && LoadedApplicableLayer->PackingApplicable &&
+                             LoadedRemainderLayer != nullptr && !LoadedRemainderLayer->PackingApplicable &&
+                             LoadedRemainderLayer->TargetUDIMNumber == 1012u &&
+                             UVHost.InspectSession().Asset.Network.Faces[0u].PriorityLayerOrdinal == SavedApplicableLayer &&
+                             UVHost.InspectSession().Asset.Network.Faces[1u].PriorityLayerOrdinal == SavedRemainderLayer,
+                         "UV session restores priority layers, packing applicability, UDIM pinning, and face assignments") ||
+        !VerifyCondition(
             std::fabs(UVHost.InspectSession().InspectViewportProjection().QuerySplitRatio() - UVSource.SplitRatioNormalized) < 1.0e-5f &&
                 std::fabs(LoadedUVPreferences.SplitRatioNormalized - UVSource.SplitRatioNormalized) < 1.0e-5f,
             "UVWorkspaceSession load applies the planar/spatial projection split") ||

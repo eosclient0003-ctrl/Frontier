@@ -10,7 +10,9 @@
 //------------------------------------------------------------------------------------------------------------------------
 
 #include "Engine/Components/PixelSpace.h"
+#include "Engine/Components/Controls/CapsuleButton.h"
 #include "Engine/Components/Controls/ControlAppearance.h"
+#include "Engine/Components/Panes/WorkspaceAppearance.h"
 #include "Engine/Workspaces/Fracture/FractureViewportRenderer.h"
 #include "Engine/Workspaces/Fracture/FractureWorkspaceSession.h"
 
@@ -41,7 +43,20 @@ public:
     void ConfigureWorkspaceSwitchCallback(WorkspaceSwitchCallback Callback);
     void ConfigureWorkspaceOptionCount(uint32_t Count) noexcept { WorkspaceOptionCount = (Count >= 3u) ? 3u : 2u; }
     void InvalidateRenderCache() noexcept;
-    [[nodiscard]] bool QueryDragCaptureActive() const noexcept { return OrbitDragging || ExplodeSliderDrag || WorkspaceDropdownOpen; }
+    [[nodiscard]] bool QueryDragCaptureActive() const noexcept
+    {
+        return OrbitDragging || PanDragging || ExplodeSliderDrag || WorkspaceDropdownOpen;
+    }
+    void ApplySharedViewportDirective(
+        ViewportNavigationDirective Directive,
+        FractureWorkspaceSession& Session) noexcept;
+    [[nodiscard]] bool RenderSharedCanvas(
+        PixelSpace& Surface,
+        Rectangle2D Bounds,
+        FractureWorkspaceSession& Session,
+        const PaneInputReading& Input,
+        float ScaleFactor,
+        bool& OutPointerCaptureActive) noexcept;
 
     void Render(
         PixelSpace&               Surface,
@@ -60,6 +75,9 @@ private:
     uint32_t                  CachedWidthPx     = 0u;
     uint32_t                  CachedHeightPx    = 0u;
     bool                      OrbitDragging     = false;
+    bool                      PanDragging       = false;
+    bool                      PanUsesMiddle     = false;
+    float                     DragTravelPx      = 0.0f;
     bool                      WorkspaceDropdownOpen       = false;
     Rectangle2D               WorkspaceButtonBounds       {};
     WorkspaceSwitchCallback   WorkspaceSelectionCallback {};

@@ -253,12 +253,20 @@ ConcavePackReport ConcaveSkylinePacker::PackConcaveSkyline(
     }
 
     // 1. Compute Priority-Layer target UV area budgets (PackingFillBudget across single or multi-UDIM)
+    // Non-applicable layers remain authored/assignable, but their islands share the remainder budget.
+    auto ResolvePackingLayerOrdinal = [&](uint16_t LayerOrdinal) noexcept -> uint16_t
+    {
+        const auto* Layer = LayerRegistry.InspectLayer(LayerOrdinal);
+        return (Layer != nullptr && !Layer->PackingApplicable) ? 0u : LayerOrdinal;
+    };
+
     std::unordered_map<uint16_t, float> LayerArea3D;
     std::unordered_map<uint16_t, float> LayerAreaUV;
     for (const auto& Isl : Islands)
     {
-        LayerArea3D[Isl.PriorityLayerOrdinal] += std::max(1.0e-6f, Isl.TotalArea3D);
-        LayerAreaUV[Isl.PriorityLayerOrdinal] += std::max(1.0e-6f, Isl.TotalAreaUV);
+        const uint16_t PackingLayerOrdinal = ResolvePackingLayerOrdinal(Isl.PriorityLayerOrdinal);
+        LayerArea3D[PackingLayerOrdinal] += std::max(1.0e-6f, Isl.TotalArea3D);
+        LayerAreaUV[PackingLayerOrdinal] += std::max(1.0e-6f, Isl.TotalAreaUV);
     }
 
     const float TotalBudgetUV = AllowMultiUDIMOverflow ? 0.92f : 0.46f;
@@ -266,7 +274,7 @@ ConcavePackReport ConcaveSkylinePacker::PackConcaveSkyline(
 
     auto ResolveLayerShareFraction = [&](uint16_t LayerOrd) noexcept -> float
     {
-        if (const auto* Entry = LayerRegistry.InspectLayer(LayerOrd))
+        if (const auto* Entry = LayerRegistry.InspectLayer(LayerOrd); Entry != nullptr && Entry->PackingApplicable)
         {
             return std::max(0.02f, Entry->TargetSharePercent * 0.01f);
         }
@@ -299,15 +307,16 @@ ConcavePackReport ConcaveSkylinePacker::PackConcaveSkyline(
             0.5f * (Piece.Source.BoundsMinUV.V + Piece.Source.BoundsMaxUV.V),
         };
 
-        const float TargetLayerUV = TotalBudgetUV * ResolveLayerShareFraction(Piece.Source.PriorityLayerOrdinal);
+        const uint16_t PackingLayerOrdinal = ResolvePackingLayerOrdinal(Piece.Source.PriorityLayerOrdinal);
+        const float TargetLayerUV = TotalBudgetUV * ResolveLayerShareFraction(PackingLayerOrdinal);
         if (Preferences.EqualizeIntraLayerScale)
         {
-            const float DesiredIslandUV = TargetLayerUV * (Piece.Source.TotalArea3D / LayerArea3D[Piece.Source.PriorityLayerOrdinal]);
+            const float DesiredIslandUV = TargetLayerUV * (Piece.Source.TotalArea3D / LayerArea3D[PackingLayerOrdinal]);
             Piece.ScaleFactor = std::sqrt(DesiredIslandUV / std::max(1.0e-7f, Piece.Source.TotalAreaUV));
         }
         else
         {
-            Piece.ScaleFactor = std::sqrt(TargetLayerUV / std::max(1.0e-7f, LayerAreaUV[Piece.Source.PriorityLayerOrdinal]));
+            Piece.ScaleFactor = std::sqrt(TargetLayerUV / std::max(1.0e-7f, LayerAreaUV[PackingLayerOrdinal]));
         }
         Piece.ScaleFactor = std::clamp(Piece.ScaleFactor, 0.05f, 4.0f);
 
@@ -398,7 +407,7 @@ ConcavePackReport ConcaveSkylinePacker::PackConcaveSkyline(
         for (const auto& Island : Islands)
         {
             const auto* Layer = LayerRegistry.InspectLayer(Island.PriorityLayerOrdinal);
-            const uint32_t TargetUDIM = (Layer != nullptr && Layer->TargetUDIMNumber >= 1001u)
+            const uint32_t TargetUDIM = (Layer != nullptr && Layer->PackingApplicable && Layer->TargetUDIMNumber >= 1001u)
                 ? Layer->TargetUDIMNumber
                 : (Island.AssignedUDIMNumber >= 1001u ? Island.AssignedUDIMNumber : SafeActiveUDIM);
             if (std::none_of(Tiles.begin(), Tiles.end(), [TargetUDIM](const UDIMTileSkyline& T) { return T.UDIMNumber == TargetUDIM; }))
@@ -591,7 +600,7 @@ ConcavePackReport ConcaveSkylinePacker::PackConcaveSkyline(
             {
                 const auto& Piece = Prepared[IslIdx];
                 const auto* Layer = LayerRegistry.InspectLayer(Piece.Source.PriorityLayerOrdinal);
-                const uint32_t TargetUDIM = (Layer != nullptr && Layer->TargetUDIMNumber >= 1001u)
+                const uint32_t TargetUDIM = (Layer != nullptr && Layer->PackingApplicable && Layer->TargetUDIMNumber >= 1001u)
                     ? Layer->TargetUDIMNumber
                     : (Piece.Source.AssignedUDIMNumber >= 1001u ? Piece.Source.AssignedUDIMNumber : SafeActiveUDIM);
                 const auto TileIt = std::find_if(Tiles.begin(), Tiles.end(), [TargetUDIM](const UDIMTileSkyline& Tile)

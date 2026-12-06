@@ -10,6 +10,7 @@
 #include "Engine/Components/Controls/ScalarSlider.h"
 #include "Engine/Components/Controls/SimulationTimelineFooter.h"
 #include "Engine/Components/Diagnostics/DiagnosticsOverlay.h"
+#include "Engine/Constants/MathConstants.h"
 #include "Engine/Components/Panes/StudioPaneAppearance.h"
 #include "Engine/Workspaces/Fracture/FractureIcons.h"
 
@@ -194,6 +195,260 @@ void FractureViewportHost::InvalidateRenderCache() noexcept
     CachedSignature = 0ull;
     CachedWidthPx   = 0u;
     CachedHeightPx  = 0u;
+}
+
+void FractureViewportHost::ApplySharedViewportDirective(
+    ViewportNavigationDirective Directive,
+    FractureWorkspaceSession& Session) noexcept
+{
+    switch (Directive)
+    {
+    case ViewportNavigationDirective::ZoomIn:
+        Session.Camera.DistanceM = std::clamp(Session.Camera.DistanceM / 1.15f, 0.35f, 2500.0f);
+        break;
+    case ViewportNavigationDirective::ZoomOut:
+        Session.Camera.DistanceM = std::clamp(Session.Camera.DistanceM * 1.15f, 0.35f, 2500.0f);
+        break;
+    case ViewportNavigationDirective::FitView:
+        if (!Session.UsesExternalSourceNetwork)
+        {
+            Session.ApplyCameraView(0u);
+            break;
+        }
+        else
+        {
+            const auto Metrics = GeometrySpace::Fracture::ConvexPartitioning::ComputePolyhedronMetrics(Session.SourceSolid);
+            const float Radius = 0.5f * std::sqrt(
+                Metrics.Span.X * Metrics.Span.X + Metrics.Span.Y * Metrics.Span.Y + Metrics.Span.Z * Metrics.Span.Z);
+            const float HalfFovRadians = std::clamp(Session.Camera.VerticalFovDeg, 10.0f, 150.0f) *
+                Frontier::Constants::DegToRadFloat * 0.5f;
+            const float SinHalfFov = std::max(0.05f, std::sin(HalfFovRadians));
+            Session.Camera.TargetWorld = {
+                0.0f,
+                0.0f,
+                std::max(0.18f, static_cast<float>(Metrics.Centroid.Z - Metrics.BoundsMin.Z)),
+            };
+            Session.Camera.DistanceM = std::clamp(Radius * 1.15f / SinHalfFov, 0.35f, 2500.0f);
+        }
+        break;
+    case ViewportNavigationDirective::None:
+    default:
+        return;
+    }
+    InvalidateRenderCache();
+}
+
+bool FractureViewportHost::RenderSharedCanvas(
+    PixelSpace& Surface,
+    Rectangle2D Bounds,
+    FractureWorkspaceSession& Session,
+    const PaneInputReading& Input,
+    float ScaleFactor,
+    bool& OutPointerCaptureActive) noexcept
+{
+    OutPointerCaptureActive = false;
+    if (Bounds.Width <= 4.0f || Bounds.Height <= 4.0f)
+    {
+        return true;
+    }
+
+    const Point2D Cursor{ Input.PrimaryPointer.X, Input.PrimaryPointer.Y };
+    const bool CursorOverCanvas = Bounds.Contains(Cursor);
+    const bool CapturedAtEntry = OrbitDragging || PanDragging;
+
+    if (!CapturedAtEntry && CursorOverCanvas)
+    {
+        if (std::abs(Input.WheelDeltaY) > 0.001f)
+        {
+            const float ZoomScale = std::exp(-Input.WheelDeltaY * 0.12f);
+            Session.Camera.DistanceM = std::clamp(Session.Camera.DistanceM * ZoomScale, 0.35f, 2500.0f);
+            InvalidateRenderCache();
+        }
+        if (Input.PrimaryPointer.Pressed)
+        {
+            OrbitDragging = true;
+            DragTravelPx = 0.0f;
+            LastDragX = Cursor.X;
+            LastDragY = Cursor.Y;
+        }
+        else if (Input.SecondaryPressed || Input.MiddlePressed)
+        {
+            PanDragging = true;
+            PanUsesMiddle = Input.MiddlePressed;
+            DragTravelPx = 0.0f;
+            LastDragX = Cursor.X;
+            LastDragY = Cursor.Y;
+        }
+    }
+    else if (OrbitDragging)
+    {
+        const float DX = Cursor.X - LastDragX;
+        const float DY = Cursor.Y - LastDragY;
+        if (Input.PrimaryPointer.Down && (std::abs(DX) > 0.01f || std::abs(DY) > 0.01f))
+        {
+            DragTravelPx += std::hypot(DX, DY);
+            Session.Camera.YawRadians += DX * 0.008f;
+            Session.Camera.PitchRadians = std::clamp(Session.Camera.PitchRadians + DY * 0.007f, -0.35f, 1.48f);
+            InvalidateRenderCache();
+        }
+        LastDragX = Cursor.X;
+        LastDragY = Cursor.Y;
+
+        if (Input.PrimaryPointer.Released || !Input.PrimaryPointer.Down)
+        {
+            const bool ClickPick = Input.PrimaryPointer.Released && CursorOverCanvas && DragTravelPx < 3.0f;
+            OrbitDragging = false;
+            if (ClickPick && CachedWidthPx > 0u && CachedHeightPx > 0u)
+            {
+                const float NormX = (Cursor.X - Bounds.X) / std::max(1.0f, Bounds.Width);
+                const float NormY = (Cursor.Y - Bounds.Y) / std::max(1.0f, Bounds.Height);
+                const auto Hit = FractureViewportRenderer::PickViewportSurface(
+                    Session.HasFractured ? &Session.PartitionResult : nullptr,
+                    &Session.SourceSolid,
+                    (Session.ExecutionPhase != ExecutionStripPhase::Edit && Session.HasSimulatedData) ? &Session.SimRunner : nullptr,
+                    Session.Camera,
+                    Session.RenderOptions,
+                    NormX,
+                    NormY,
+                    CachedWidthPx,
+                    CachedHeightPx);
+                if (Hit.Hit)
+                {
+                    if (Session.AimingImpactTool)
+                    {
+                        Session.TriggerViewportImpact(Hit.HitPointWorld, Hit.HitNormalWorld, Hit.FragmentIndex);
+                        Session.AimingImpactTool = false;
+                    }
+                    else
+                    {
+                        Session.RenderOptions.SelectedFragmentIndex = Hit.FragmentIndex;
+                    }
+                    InvalidateRenderCache();
+                }
+            }
+        }
+    }
+    else if (PanDragging)
+    {
+        const bool ButtonDown = PanUsesMiddle ? Input.MiddleDown : Input.SecondaryDown;
+        const bool ButtonReleased = PanUsesMiddle ? Input.MiddleReleased : Input.SecondaryReleased;
+        const float DX = Cursor.X - LastDragX;
+        const float DY = Cursor.Y - LastDragY;
+        if (ButtonDown && (std::abs(DX) > 0.01f || std::abs(DY) > 0.01f))
+        {
+            DragTravelPx += std::hypot(DX, DY);
+            const Mathematics::Axis3D Eye = FractureViewportRenderer::ComputeCameraPosition(Session.Camera);
+            const Mathematics::Axis3D Forward = Mathematics::NormalizeAxis(Session.Camera.TargetWorld - Eye, { 0.0f, 1.0f, 0.0f });
+            const Mathematics::Axis3D WorldUp{ 0.0f, 0.0f, 1.0f };
+            const Mathematics::Axis3D Right = Mathematics::NormalizeAxis(
+                Mathematics::EvaluateCross(Forward, WorldUp), { 1.0f, 0.0f, 0.0f });
+            const Mathematics::Axis3D Up = Mathematics::NormalizeAxis(
+                Mathematics::EvaluateCross(Right, Forward), WorldUp);
+            const float SafeFov = std::clamp(Session.Camera.VerticalFovDeg, 10.0f, 150.0f) *
+                Frontier::Constants::DegToRadFloat;
+            const float WorldPerPixel =
+                (2.0f * Session.Camera.DistanceM * std::tan(SafeFov * 0.5f)) / std::max(1.0f, Bounds.Height);
+            const Mathematics::Axis3D PanOffset = Right * (-DX * WorldPerPixel) + Up * (DY * WorldPerPixel);
+            Session.Camera.TargetWorld = Session.Camera.TargetWorld + PanOffset;
+            InvalidateRenderCache();
+        }
+        LastDragX = Cursor.X;
+        LastDragY = Cursor.Y;
+        if (ButtonReleased || !ButtonDown)
+        {
+            PanDragging = false;
+        }
+    }
+
+    if (!Input.PrimaryPointer.Down && !Input.SecondaryDown && !Input.MiddleDown)
+    {
+        OrbitDragging = false;
+        PanDragging = false;
+    }
+    OutPointerCaptureActive = OrbitDragging || PanDragging;
+
+    Session.RenderOptions.CollisionDebugMode = Session.CollisionShapeMode;
+    const float SafeScale = std::clamp(std::isfinite(ScaleFactor) ? ScaleFactor : 1.0f, 0.25f, 4.0f);
+    const uint32_t RenderW = static_cast<uint32_t>(std::clamp(std::lround(Bounds.Width * SafeScale), 240l, 1280l));
+    const uint32_t RenderH = static_cast<uint32_t>(std::clamp(std::lround(Bounds.Height * SafeScale), 160l, 900l));
+    const uint64_t Signature = Session.ComputeViewportRenderSignature();
+    FractureViewportRenderer& ActiveRenderer = (Renderer != nullptr) ? *Renderer : FallbackRenderer;
+    if (Signature != CachedSignature || RenderW != CachedWidthPx || RenderH != CachedHeightPx || ViewportTexture.Pixels == nullptr)
+    {
+        const auto* SimPtr = (Session.ExecutionPhase != ExecutionStripPhase::Edit && Session.HasSimulatedData)
+            ? &Session.SimRunner : nullptr;
+        const FractureRenderOutput Output = ActiveRenderer.RenderFrame(
+            Session.HasFractured ? &Session.PartitionResult : nullptr,
+            &Session.SourceSolid,
+            Session.ActiveMaterialSpec(),
+            SimPtr,
+            Session.Camera,
+            Session.RenderOptions,
+            Session.ImpactPointLocal,
+            Session.ImpactNormalLocal,
+            RenderW,
+            RenderH);
+        Session.LastRenderTimeMs = Output.RenderMillisec;
+        Session.LastDrawnTriangles = Output.DrawnTriangles;
+        Session.VulkanSpirvReady = Output.VulkanSpirvReady;
+        UploadRgbaTexture(Output.DisplayRgba8, Output.WidthPx, Output.HeightPx);
+        CachedSignature = Signature;
+        CachedWidthPx = RenderW;
+        CachedHeightPx = RenderH;
+    }
+
+    Surface.FillRectangle(Bounds, ColorRgba{ 12u, 13u, 15u, 255u });
+    Surface.PushClip(Bounds);
+    if (ViewportTexture.Pixels != nullptr)
+    {
+        Surface.FillTexturedRectangle(Bounds, &ViewportTexture, { 0.0f, 0.0f }, { 1.0f, 1.0f }, 0.0f);
+    }
+    Surface.StrokeRectangle(Bounds, ColorRgba{ 255u, 255u, 255u, 18u }, 0.0f, 1.0f);
+
+    const auto& Primitive = FractureWorkspaceSession::InspectPrimitives()[
+        static_cast<uint32_t>(Session.ActiveShape) % FractureWorkspaceSession::PrimitiveCount];
+    const std::string SourceTitle = Session.UsesExternalSourceNetwork
+        ? Session.SourceGeometryLabel
+        : std::string(Primitive.Title);
+    const float ChipWidth = std::min(Bounds.Width - 20.0f, Surface.MeasureTextWidth(9.5f, SourceTitle.c_str()) + 22.0f);
+    if (ChipWidth > 24.0f)
+    {
+        const Rectangle2D SourceChip{ Bounds.X + 12.0f, Bounds.Y + 12.0f, ChipWidth, 24.0f };
+        Surface.FillRectangle(SourceChip, ColorRgba{ 18u, 18u, 19u, 220u }, 12.0f);
+        Surface.StrokeRectangle(SourceChip, ColorRgba{ 255u, 255u, 255u, 30u }, 12.0f, 1.0f);
+        Surface.Text({ SourceChip.X + 11.0f, SourceChip.Y + 7.0f }, 9.5f, ColorRgba{ 230u, 230u, 228u, 255u }, SourceTitle.c_str());
+    }
+    if (Session.ShowReticle && Session.RenderOptions.ShowImpactMarker && CachedWidthPx > 0u && CachedHeightPx > 0u)
+    {
+        const Mathematics::Axis3D ImpactWorld = Session.ImpactPointLocal + Session.RenderOptions.SolidWorldOffsetM;
+        float ScreenX = 0.0f, ScreenY = 0.0f, ViewDepth = 0.0f;
+        if (FractureViewportRenderer::ProjectWorldToViewport(
+                Session.Camera, ImpactWorld, CachedWidthPx, CachedHeightPx, ScreenX, ScreenY, ViewDepth))
+        {
+            const Point2D Reticle{
+                Bounds.X + ScreenX / static_cast<float>(CachedWidthPx) * Bounds.Width,
+                Bounds.Y + ScreenY / static_cast<float>(CachedHeightPx) * Bounds.Height,
+            };
+            if (Bounds.Contains(Reticle))
+            {
+                Surface.StrokeCircle(Reticle, 14.0f, ColorRgba{ 255u, 138u, 61u, 210u }, 1.2f);
+                Surface.StrokeCircle(Reticle, 5.0f, ColorRgba{ 255u, 138u, 61u, 245u }, 1.2f);
+                Surface.StrokeLine({ Reticle.X - 19.0f, Reticle.Y }, { Reticle.X + 19.0f, Reticle.Y }, ColorRgba{ 255u, 138u, 61u, 170u }, 1.0f);
+                Surface.StrokeLine({ Reticle.X, Reticle.Y - 19.0f }, { Reticle.X, Reticle.Y + 19.0f }, ColorRgba{ 255u, 138u, 61u, 170u }, 1.0f);
+            }
+        }
+    }
+
+    const char* Hint = "LMB orbit  ·  RMB / MMB pan  ·  Wheel zoom  ·  Click a shard to select";
+    const float HintWidth = Surface.MeasureTextWidth(8.0f, Hint);
+    if (HintWidth + 24.0f < Bounds.Width)
+    {
+        const Rectangle2D HintBounds{ Bounds.Right() - HintWidth - 18.0f, Bounds.Bottom() - 25.0f, HintWidth + 8.0f, 17.0f };
+        Surface.FillRectangle(HintBounds, ColorRgba{ 18u, 18u, 19u, 205u }, 8.0f);
+        Surface.Text({ HintBounds.X + 4.0f, HintBounds.Y + 4.0f }, 8.0f, ColorRgba{ 198u, 198u, 196u, 255u }, Hint);
+    }
+    Surface.PopClip();
+    return true;
 }
 
 void FractureViewportHost::UploadRgbaTexture(

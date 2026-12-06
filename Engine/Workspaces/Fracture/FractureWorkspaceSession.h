@@ -130,6 +130,10 @@ public:
         Mathematics::Axis3D                 InstanceTranslation = {});
     void ApplySolverMethod(GeometrySpace::Fracture::FractureSolverMethod Method);
     void ApplyCameraView(uint32_t ViewIndex) noexcept;
+    void SynchronizeCameraFromScene(
+        Mathematics::Axis3D SceneCameraOrigin,
+        Mathematics::Axis3D SceneCameraTarget,
+        float               SceneVerticalFovRadians) noexcept;
     void RebuildSourceGeometry();
     void RebuildFracturePartition();
     void ExecuteFracturePartitionOnly();
