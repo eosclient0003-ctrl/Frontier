@@ -39,6 +39,7 @@
 | [ColourSpaceArchitecturePlan.md](ColourSpaceArchitecturePlan.md) | Tristimulus colour spaces, spectral distributions & tone transforms |
 | [MaterialVisibilityRenderingBringupPlan.md](MaterialVisibilityRenderingBringupPlan.md) | 10-lobe `MaterialSpace`, 64-bit VisBuffer & direct rendering bringup |
 | [DynamicMaterialSystemPlan.md](DynamicMaterialSystemPlan.md) | Time-varying procedural/transition OpenPBR material compiler |
+| [ViewportWorkspaceGpuPaintPlan.md](ViewportWorkspaceGpuPaintPlan.md) | Separate Scene/Workspace selectors, verified ToolDeck parity, Vulkan/Slang Texture Paint, and dynamic-material reference checks |
 | [CelestialSkyCloudsSystemPlan.md](CelestialSkyCloudsSystemPlan.md) | Physical 3-LUT sky, solar/lunar ephemeris & single-source `PlanetaryClouds` |
 | [NetworkingPolicyBringupPlan.md](NetworkingPolicyBringupPlan.md) | UDP/TCP socket transport & reading replication policy |
 | [RemediationInputCameraPlan.md](RemediationInputCameraPlan.md) | Input exchange & orbit/fly camera remediation |
