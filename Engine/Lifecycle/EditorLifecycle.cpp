@@ -176,6 +176,14 @@ bool EditorLifecycle::Initialize(const EditorStartupConfiguration& Configuration
         {
             PresentFractureViewportInImGui();
         }
+        else if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::UV)
+        {
+            // Keep using the registered shared Viewport pane; UV only replaces its canvas body.
+            if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
+            {
+                Panes->Viewport.PresentInImGuiPane(CurrentStepSeconds, ControlCentre.QueryInterfaceScaleFactor());
+            }
+        }
     };
     ViewportPaneToken = DockContainer.RegisterPane(CenterDesc);
 
@@ -241,6 +249,32 @@ bool EditorLifecycle::Initialize(const EditorStartupConfiguration& Configuration
                     (void)ActivateAuthoringWorkspace(EditorAuthoringWorkspace::UV);
                 }
             });
+        Panes->Viewport.ConfigureWorkspaceCanvasRenderer(
+            [this](
+                PixelSpace& Surface,
+                Rectangle2D Bounds,
+                const PaneInputReading& Input,
+                double DeltaSeconds,
+                Point2D PhysicalScreenOrigin,
+                float ScaleFactor,
+                bool& OutPointerCaptureActive)
+            {
+                if (ActiveAuthoringWorkspace != EditorAuthoringWorkspace::UV || UVWorkspaceHostPtr == nullptr)
+                {
+                    OutPointerCaptureActive = false;
+                    return false;
+                }
+                SynchronizeSelectedSceneGeometryToUV();
+                return UVWorkspaceHostPtr->RenderSharedViewport(
+                    Surface,
+                    Bounds,
+                    Input,
+                    DeltaSeconds,
+                    PhysicalScreenOrigin,
+                    ScaleFactor,
+                    OutPointerCaptureActive);
+            });
+        Panes->Viewport.ConfigureActiveWorkspaceIndex(static_cast<uint32_t>(ActiveAuthoringWorkspace));
 
         std::vector<OutlinerConstructTemplate> Templates;
         Templates.reserve(15u);
@@ -376,7 +410,6 @@ bool EditorLifecycle::EnsureUVWorkspaceReady()
     UVWorkspaceRasterizerPtr = std::move(CandidateRasterizer);
     UVWorkspaceHostPtr      = std::move(CandidateHost);
     UVWorkspaceGpuReady     = true;
-    UVWorkspaceHostPtr->RegisterDockPanes(DockContainer, false, false, -1.0f, false);
     if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
     {
         Panes->Viewport.ConfigureWorkspaceOptionCount(3u);
@@ -407,6 +440,11 @@ void EditorLifecycle::TeardownUVWorkspace() noexcept
     UVWorkspaceHostPtr.reset();
     UVWorkspaceRasterizerPtr.reset();
     UVWorkspaceGpuReady = false;
+    UVSceneSelectionBundleCached = nullptr;
+    UVSceneSelectionTokenCached = {};
+    UVSceneSelectionClusterIndexCached = UINT32_MAX;
+    UVSceneSelectionPyramidCached = nullptr;
+    UVSceneSelectionNetworkCached = nullptr;
 }
 
 bool EditorLifecycle::AttachSelectedSceneGeometryToFracture(std::string& OutDiagnostic)
@@ -521,6 +559,141 @@ bool EditorLifecycle::AttachSelectedSceneGeometryToFracture(std::string& OutDiag
         Instance.WorldTranslation);
 }
 
+void EditorLifecycle::SynchronizeSelectedSceneGeometryToUV()
+{
+    if (UVWorkspaceHostPtr == nullptr)
+    {
+        return;
+    }
+
+    auto ClearSceneGeometrySelection = [this]()
+    {
+        UVWorkspaceHostPtr->SynchronizeSceneGeometrySelection(nullptr, 0u, {});
+        UVSceneSelectionBundleCached = nullptr;
+        UVSceneSelectionTokenCached = {};
+        UVSceneSelectionClusterIndexCached = UINT32_MAX;
+        UVSceneSelectionPyramidCached = nullptr;
+        UVSceneSelectionNetworkCached = nullptr;
+    };
+    if (ShowcaseBundle == nullptr)
+    {
+        ClearSceneGeometrySelection();
+        return;
+    }
+
+    WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes();
+    if (Panes == nullptr)
+    {
+        ClearSceneGeometrySelection();
+        return;
+    }
+
+    const std::span<const OutlinerSlotToken> Selection = Panes->Outliner.QuerySelectedTokens();
+    if (Selection.size() != 1u || !Selection.front().Valid() ||
+        Panes->Outliner.QueryPrimarySelection() != Selection.front())
+    {
+        ClearSceneGeometrySelection();
+        return;
+    }
+
+    const OutlinerSlotToken SelectedToken = Selection.front();
+    const OutlinerRecordEntry* SelectedEntry = Panes->Outliner.FindEntry(SelectedToken);
+    if (SelectedEntry == nullptr || SelectedEntry->Token != SelectedToken ||
+        !Panes->Outliner.QuerySlotSelected(SelectedToken) ||
+        SelectedEntry->Category != ConstructSlotCategory::GeometryVolume ||
+        !Panes->Outliner.QueryEffectiveVisibility(SelectedToken))
+    {
+        ClearSceneGeometrySelection();
+        return;
+    }
+
+    const uint32_t ClusterIndex = SelectedEntry->BoundClusterInstanceOrdinal;
+    if (ClusterIndex == UINT32_MAX || ClusterIndex >= ShowcaseBundle->Scene.ClusterInstances.size())
+    {
+        ClearSceneGeometrySelection();
+        return;
+    }
+
+    const auto& Instance = ShowcaseBundle->Scene.ClusterInstances[ClusterIndex];
+    if (Instance.PyramidAsset == nullptr || !Instance.VisibilityEnabled)
+    {
+        ClearSceneGeometrySelection();
+        return;
+    }
+
+    const std::string_view CachedFallbackTitle =
+        (UVSceneSelectionNetworkCached != nullptr)
+            ? std::string_view(UVSceneSelectionNetworkCached->NetworkTitle)
+            : std::string_view{};
+    const std::string_view SelectedTitle = !SelectedEntry->Title.empty()
+        ? std::string_view(SelectedEntry->Title)
+        : CachedFallbackTitle;
+    if (UVSceneSelectionBundleCached == ShowcaseBundle.get() &&
+        UVSceneSelectionTokenCached == SelectedToken &&
+        UVSceneSelectionClusterIndexCached == ClusterIndex &&
+        UVSceneSelectionPyramidCached == Instance.PyramidAsset &&
+        UVSceneSelectionNetworkCached != nullptr)
+    {
+        UVWorkspaceHostPtr->SynchronizeSceneGeometrySelection(
+            UVSceneSelectionNetworkCached,
+            SelectedToken.Identifier,
+            SelectedTitle);
+        return;
+    }
+
+    const GeometricRaster::ShowcaseWorldAssetEntry* MatchingObject = nullptr;
+    for (const GeometricRaster::ShowcaseWorldAssetEntry& Object : ShowcaseBundle->Objects)
+    {
+        if (Object.SlotToken == SelectedToken && Object.ClusterInstanceIndex == ClusterIndex)
+        {
+            MatchingObject = &Object;
+            break;
+        }
+    }
+    if (MatchingObject == nullptr)
+    {
+        ClearSceneGeometrySelection();
+        return;
+    }
+
+    const GeometrySpace::PolygonNetwork* SourceNetwork = nullptr;
+    for (const GeometricRaster::ShowcaseGeometryAsset& Owner : ShowcaseBundle->GeometryAssets)
+    {
+        if (&Owner.Pyramid == Instance.PyramidAsset)
+        {
+            SourceNetwork = &Owner.Network;
+            break;
+        }
+    }
+    if (SourceNetwork == nullptr)
+    {
+        for (const auto& Owner : ShowcaseBundle->DynamicGeometryAssets)
+        {
+            if (Owner && &Owner->Pyramid == Instance.PyramidAsset)
+            {
+                SourceNetwork = &Owner->Network;
+                break;
+            }
+        }
+    }
+
+    const std::string_view SceneObjectTitle = !SelectedEntry->Title.empty()
+        ? std::string_view(SelectedEntry->Title)
+        : std::string_view(MatchingObject->Title);
+    if (SourceNetwork == nullptr)
+    {
+        ClearSceneGeometrySelection();
+        return;
+    }
+
+    UVWorkspaceHostPtr->SynchronizeSceneGeometrySelection(SourceNetwork, SelectedToken.Identifier, SceneObjectTitle);
+    UVSceneSelectionBundleCached = ShowcaseBundle.get();
+    UVSceneSelectionTokenCached = SelectedToken;
+    UVSceneSelectionClusterIndexCached = ClusterIndex;
+    UVSceneSelectionPyramidCached = Instance.PyramidAsset;
+    UVSceneSelectionNetworkCached = SourceNetwork;
+}
+
 bool EditorLifecycle::ActivateAuthoringWorkspace(EditorAuthoringWorkspace Workspace)
 {
     if (!Initialized ||
@@ -590,23 +763,21 @@ bool EditorLifecycle::ActivateAuthoringWorkspace(EditorAuthoringWorkspace Worksp
     if (UVWorkspaceHostPtr != nullptr && Workspace != EditorAuthoringWorkspace::UV)
     {
         UVWorkspaceHostPtr->AttachContentBrowser(nullptr);
-        UVWorkspaceHostPtr->ConfigureDockPaneVisibility(DockContainer, false);
     }
     if (Workspace != EditorAuthoringWorkspace::Fracture && FractureWorkspaceHostPtr != nullptr)
     {
         FractureWorkspaceHostPtr->AttachContentBrowserPanel(nullptr);
     }
 
-    const bool UVActive = (Workspace == EditorAuthoringWorkspace::UV);
     DockContainer.TogglePaneVisibility(OutlinerPaneToken, true);
-    DockContainer.TogglePaneVisibility(ViewportPaneToken, !UVActive);
+    DockContainer.TogglePaneVisibility(ViewportPaneToken, true);
     DockContainer.TogglePaneVisibility(InspectorPaneToken, true);
-    if (UVActive && UVWorkspaceHostPtr != nullptr)
-    {
-        UVWorkspaceHostPtr->ConfigureDockPaneVisibility(DockContainer, true);
-    }
 
     ActiveAuthoringWorkspace = Workspace;
+    if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
+    {
+        Panes->Viewport.ConfigureActiveWorkspaceIndex(static_cast<uint32_t>(Workspace));
+    }
     if (Workspace == EditorAuthoringWorkspace::Fracture)
     {
         ContentBrowserDrawer.SynchronizeWorkspaceTargets(nullptr, nullptr);
@@ -4319,6 +4490,18 @@ void EditorLifecycle::RefreshOutlinerFooterTelemetry() noexcept
         ? (std::string(HwGpu ? "GPU " : "VK ") + EngineShortTag)
         : (std::string("CPU ") + EngineShortTag);
 
+    // Frame timing is a live counter, not the slower environment/camera telemetry. Use the most
+    // recent measured interval immediately so fast frames are not throttled or hidden by an EMA.
+    const float LiveIntervalMs = (LatestViewportTiming.TotalFrameMs > 0.01f)
+        ? LatestViewportTiming.TotalFrameMs
+        : ((LatestViewportTiming.SmoothedFps > 0.01f)
+            ? (1000.0f / LatestViewportTiming.SmoothedFps)
+            : static_cast<float>(std::max(0.0001, CurrentStepSeconds) * 1000.0));
+    const int EstFps = std::clamp(static_cast<int>(std::lround(1000.0f / std::max(0.05f, LiveIntervalMs))), 1, 9999);
+    char FpsBuf[32]{};
+    std::snprintf(FpsBuf, sizeof(FpsBuf), "%d fps", EstFps);
+    Footer.RealtimeText = FpsBuf;
+
     FooterCooldownSeconds -= std::clamp(CurrentStepSeconds, 0.0, 0.25);
     const bool ThrottleReady =
         (FooterCooldownSeconds <= 0.0) ||
@@ -4329,16 +4512,6 @@ void EditorLifecycle::RefreshOutlinerFooterTelemetry() noexcept
     if (ThrottleReady)
     {
         FooterCooldownSeconds = 0.25;
-        const float LiveIntervalMs = (LatestViewportTiming.SmoothedFps > 0.01f)
-            ? (1000.0f / LatestViewportTiming.SmoothedFps)
-            : ((LatestViewportTiming.TotalFrameMs > 0.01f)
-                ? LatestViewportTiming.TotalFrameMs
-                : static_cast<float>(std::max(0.0001, CurrentStepSeconds) * 1000.0));
-        const int EstFps = std::clamp(static_cast<int>(std::lround(1000.0f / std::max(0.05f, LiveIntervalMs))), 1, 9999);
-        char FpsBuf[32]{};
-        std::snprintf(FpsBuf, sizeof(FpsBuf), "%d fps", EstFps);
-        Footer.RealtimeText = FpsBuf;
-
         if (ShowcaseBundle != nullptr)
         {
             // Only populate PrimarySlot / SecondarySlot when WorldEnvironmentRegistry has not already authored them,

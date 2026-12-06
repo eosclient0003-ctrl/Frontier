@@ -41,6 +41,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -150,6 +151,15 @@ public:
     void TeardownGPUSolvers() noexcept;
 
     void LoadSamplePreset(GeometrySpace::SampleAssetPreset Preset);
+    [[nodiscard]] bool LoadSceneGeometry(
+        const GeometrySpace::PolygonNetwork& SourceNetwork,
+        std::string_view                     SceneObjectTitle);
+    void ClearSceneGeometrySelection();
+    [[nodiscard]] bool ResetCurrentAsset();
+    [[nodiscard]] bool QuerySceneGeometrySelectionPromptVisible() const noexcept
+    {
+        return SceneGeometrySelectionPromptVisible;
+    }
 
     [[nodiscard]] bool ImportExternalGeometry(
         const std::filesystem::path& SourcePath,
@@ -272,6 +282,8 @@ public:
     GeometricRaster::GPUUVDistortionSummary  LatestMetrics        {};
     GeometricRaster::ViewportPickHit         LastHoverHit         {};
     std::string                              StatusBannerText     { "Ready  |  Zero Flips, Zero Overlaps" };
+    bool                                     SceneGeometrySelectionPromptVisible = false;
+    bool                                     SceneGeometrySourceActive            = false;
 
     std::vector<uint8_t>                     Framebuffer3DRGBA    {};
     uint32_t                                 Framebuffer3DWidth   = 0u;
@@ -287,7 +299,7 @@ public:
     bool                                     DeferredPlanarRefresh = false;
 
 private:
-    void InitializeLoadedAssetLayout();
+    void InitializeLoadedAssetLayout(bool SelectInitialLayerFaces);
     [[nodiscard]] std::vector<std::byte> CaptureAuthoringSnapshot() const;
     [[nodiscard]] bool                   ApplyAuthoringSnapshot(std::span<const std::byte> SnapshotBytes);
     void RecordUVRevisionStep(std::string_view OperationTag);

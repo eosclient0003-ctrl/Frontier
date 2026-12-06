@@ -11,6 +11,7 @@
 
 #include "Engine/Components/ContentBrowser/ContentBrowserPanel.h"
 #include "Engine/Components/Docking/WorkspaceDockContainer.h"
+#include "Engine/Components/Panes/WorkspaceAppearance.h"
 #include "Engine/Configuration/BuildConfiguration.h"
 #include "Engine/Configuration/EngineConfiguration.h"
 #include "Engine/Workspaces/UV/UVInspectorPanel.h"
@@ -25,6 +26,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace Frontier
 {
@@ -62,6 +64,10 @@ public:
     void ConfigureSidebarMode(UVWorkspaceSidebarMode Mode) noexcept;
     [[nodiscard]] UVWorkspaceSidebarMode QuerySidebarMode() const noexcept { return SidebarMode; }
     void ConfigurePresentation(double DeltaSeconds, float ScaleFactor) noexcept;
+    void SynchronizeSceneGeometrySelection(
+        const GeometrySpace::PolygonNetwork* SourceNetwork,
+        uint32_t                             SelectionIdentifier,
+        std::string_view                     SceneObjectTitle);
     void PresentOutlinerSidebar();
     void PresentInspectorSidebar();
 
@@ -81,6 +87,14 @@ public:
     }
     [[nodiscard]] float QueryCentralSplitRatio() const noexcept;
     void ConfigureCentralSplitRatio(float SplitRatio) noexcept;
+    [[nodiscard]] bool RenderSharedViewport(
+        PixelSpace& Surface,
+        Rectangle2D Bounds,
+        const PaneInputReading& Input,
+        double DeltaSeconds,
+        Point2D PhysicalScreenOrigin,
+        float ScaleFactor,
+        bool& OutPointerCaptureActive);
     [[nodiscard]] bool QueryRasterizerAttached() const noexcept { return RasterizerAttached; }
 
     [[nodiscard]] UVWorkspaceSession&       AccessSession() noexcept       { return Session; }
@@ -114,6 +128,17 @@ private:
     float                              PresentationScaleFactor = 1.0f;
     uint32_t                           RegisteredTabCount = 0u;
     bool                               RasterizerAttached = false;
+    bool                               SharedViewportDividerDragging = false;
+    bool                               SharedKeyboardFocus2D = false;
+    bool                               HasSynchronizedSceneSelection = false;
+    bool                               LastSceneSelectionWasValid = false;
+    bool                               LastSceneSelectionLoadFailed = false;
+    uint32_t                           LastSceneSelectionIdentifier = 0u;
+    const GeometrySpace::PolygonNetwork* LastSceneSourceNetwork = nullptr;
+    uint64_t                           LastSceneNetworkRevision = 0ull;
+    uint64_t                           LastSceneUVRevision = 0ull;
+    uint64_t                           LastSceneShadingRevision = 0ull;
+    std::string                        LastSceneObjectTitle {};
     ContentBrowserPanel*               BoundBrowserPanel  = nullptr;
 #if FRONTIER_EDITOR_ENABLED
     Editor::Explorer::ContentBrowser*  BoundBrowser       = nullptr;

@@ -1883,9 +1883,12 @@ void UVInspectorPanel::Render(
     }
     if (ConstructCapsuleButton(
             Surface, ResetBtn, "Reset", Theme, Cursor, Pressed, false, false, 8.8f, -1.0f,
-            OptionalTooltip::FromText("Reload the current sample asset and reset its workspace state.")))
+            OptionalTooltip::FromText(
+                Session->SceneGeometrySourceActive
+                    ? "Restore the selected Scene mesh's loaded UV baseline."
+                    : "Reload the current sample asset and reset its workspace state.")))
     {
-        Session->LoadSamplePreset(Session->ActivePreset);
+        (void)Session->ResetCurrentAsset();
     }
     CurY += 54.0f;
 

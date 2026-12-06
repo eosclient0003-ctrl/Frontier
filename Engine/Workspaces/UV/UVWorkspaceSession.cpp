@@ -174,7 +174,7 @@ void UVWorkspaceSession::TeardownGPUSolvers() noexcept
     SkylinePacker.TeardownGPUCompute();
 }
 
-void UVWorkspaceSession::InitializeLoadedAssetLayout()
+void UVWorkspaceSession::InitializeLoadedAssetLayout(bool SelectInitialLayerFaces)
 {
     Instances         = GeometrySpace::GeometryInstanceRegistry{};
     RootInstanceToken = Instances.IssueInstance(Asset.Network.NetworkTitle, 0u);
@@ -193,7 +193,7 @@ void UVWorkspaceSession::InitializeLoadedAssetLayout()
     SelectionMask.SynchronizeCapacity(Asset.Network);
     SelectionMask.ClearAll();
     SpatialSelectionActive = true;
-    if (ActivePreset != GeometrySpace::SampleAssetPreset::ControlledIntegrator)
+    if (SelectInitialLayerFaces && !LayerSpan.empty())
     {
         const auto& InitialSpan = Asset.Layers.InspectPartitionSpan(Asset.Network, SelectedLayerOrdinal, RootInstanceToken);
         SelectionMask.SelectFacesFromList(InitialSpan.FaceIndices, false);
@@ -280,7 +280,87 @@ void UVWorkspaceSession::LoadSamplePreset(GeometrySpace::SampleAssetPreset Prese
 {
     ActivePreset = Preset;
     Asset        = GeometrySpace::ConstructSamplePolygonNetwork(Preset);
-    InitializeLoadedAssetLayout();
+    SceneGeometrySelectionPromptVisible = false;
+    SceneGeometrySourceActive = false;
+    InitializeLoadedAssetLayout(Preset != GeometrySpace::SampleAssetPreset::ControlledIntegrator);
+}
+
+bool UVWorkspaceSession::LoadSceneGeometry(
+    const GeometrySpace::PolygonNetwork& SourceNetwork,
+    std::string_view                     SceneObjectTitle)
+{
+    if (SourceNetwork.Faces.empty() || !SourceNetwork.VerifyNetworkIntegrity())
+    {
+        return false;
+    }
+
+    GeometrySpace::ConstructedSampleAsset SceneAsset{};
+    SceneAsset.Network = SourceNetwork;
+    if (!SceneObjectTitle.empty())
+    {
+        SceneAsset.Network.NetworkTitle = std::string(SceneObjectTitle);
+    }
+    else if (SceneAsset.Network.NetworkTitle.empty())
+    {
+        SceneAsset.Network.NetworkTitle = "Selected Scene Geometry";
+    }
+
+    SceneAsset.UDIMTiles.clear();
+    for (uint32_t FaceIndex = 0u; FaceIndex < static_cast<uint32_t>(SceneAsset.Network.Faces.size()); ++FaceIndex)
+    {
+        const uint32_t UDIMNumber = SceneAsset.Network.DeriveFaceUDIMNumber(FaceIndex);
+        if (UDIMNumber >= 1001u &&
+            std::find(SceneAsset.UDIMTiles.begin(), SceneAsset.UDIMTiles.end(), UDIMNumber) == SceneAsset.UDIMTiles.end())
+        {
+            SceneAsset.UDIMTiles.push_back(UDIMNumber);
+        }
+    }
+    if (SceneAsset.UDIMTiles.empty())
+    {
+        SceneAsset.UDIMTiles.push_back(1001u);
+    }
+    std::sort(SceneAsset.UDIMTiles.begin(), SceneAsset.UDIMTiles.end());
+
+    const uint16_t SceneGeometryLayer = SceneAsset.Layers.ConstructLayer(
+        "Scene Geometry",
+        { 0.62f, 0.78f, 0.94f },
+        100.0f,
+        0u);
+    std::vector<uint32_t> AllFaceIndices(SceneAsset.Network.Faces.size());
+    std::iota(AllFaceIndices.begin(), AllFaceIndices.end(), 0u);
+    SceneAsset.Layers.AssignFacesToLayer(SceneAsset.Network, AllFaceIndices, SceneGeometryLayer);
+
+    Asset = std::move(SceneAsset);
+    SceneGeometrySelectionPromptVisible = false;
+    SceneGeometrySourceActive = true;
+    InitializeLoadedAssetLayout(true);
+    return true;
+}
+
+void UVWorkspaceSession::ClearSceneGeometrySelection()
+{
+    SceneGeometrySelectionPromptVisible = true;
+    SceneGeometrySourceActive = false;
+    Asset.Network.NetworkTitle = "No Scene Geometry Selected";
+    StatusBannerText = "Select a geometry object in the Scene Outliner to view its UVs.";
+    FramebuffersDirty = true;
+}
+
+bool UVWorkspaceSession::ResetCurrentAsset()
+{
+    if (SceneGeometrySourceActive)
+    {
+        if (BaselineSnapshotBytes.empty() || !ApplyAuthoringSnapshot(BaselineSnapshotBytes))
+        {
+            StatusBannerText = "The selected Scene geometry changed; reselect it to reload.";
+            return false;
+        }
+        InitializeLoadedAssetLayout(true);
+        return true;
+    }
+
+    LoadSamplePreset(ActivePreset);
+    return true;
 }
 
 bool UVWorkspaceSession::ImportExternalGeometry(
@@ -293,7 +373,9 @@ bool UVWorkspaceSession::ImportExternalGeometry(
         return false;
     }
     Asset = std::move(Imported);
-    InitializeLoadedAssetLayout();
+    SceneGeometrySelectionPromptVisible = false;
+    SceneGeometrySourceActive = false;
+    InitializeLoadedAssetLayout(ActivePreset != GeometrySpace::SampleAssetPreset::ControlledIntegrator);
     return true;
 }
 
@@ -2421,6 +2503,7 @@ bool UVWorkspaceSession::LoadUVSpaceDocument(
     }
     ActiveUDIMNumber = Asset.UDIMTiles.front();
 
+    SceneGeometrySelectionPromptVisible = false;
     BaselineUVPairs = LoadedModel.ParameterizedUVPairs;
     if (RevisionHistory.QueryLiveStepCount() <= 1u)
     {

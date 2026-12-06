@@ -2818,6 +2818,7 @@ void ViewportPanel::Render(
     double                  Δt,
     PixelSpace*             OverlaySurface)
 {
+    CustomCanvasPointerCaptureActive = false;
     if (Bounds.Width <= 4.0f || Bounds.Height <= 4.0f)
     {
         return;
@@ -2871,6 +2872,9 @@ void ViewportPanel::Render(
 
     static constexpr std::array<const char*, 3u> WorkspaceOptions {{ "Scene", "Fracture", "UV" }};
     const uint32_t AvailableWorkspaceCount = std::min(WorkspaceOptionCount, static_cast<uint32_t>(WorkspaceOptions.size()));
+    const uint32_t SelectedWorkspaceIndex = std::min(ActiveWorkspaceIndex, AvailableWorkspaceCount - 1u);
+    char WorkspaceButtonTitle[40]{};
+    std::snprintf(WorkspaceButtonTitle, sizeof(WorkspaceButtonTitle), "Workspace: %s", WorkspaceOptions[SelectedWorkspaceIndex]);
     float SceneIdentityLeft = ToolbarLeft;
     WorkspaceButtonBounds = {};
     if (WorkspaceSelectionCallback)
@@ -2884,7 +2888,7 @@ void ViewportPanel::Render(
         if (DropdownSelector::ConstructButton(
                 Surface,
                 WorkspaceButtonBounds,
-                "Workspace: Scene",
+                WorkspaceButtonTitle,
                 WorkspaceDropdownOpen,
                 WorkspacePointer,
                 1.0f,
@@ -3264,25 +3268,37 @@ void ViewportPanel::Render(
         std::max(20.0f, Bounds.Bottom() - FooterHeight - CanvasTopY)
     };
 
-    if (!SplitViewportEnabled)
+    // Delegate only the canvas rectangle so persistent viewport chrome and footer stay owned by this panel.
+    const bool CustomCanvasRendered = WorkspaceCanvasRenderCallback && WorkspaceCanvasRenderCallback(
+        Surface,
+        CanvasBounds,
+        Input,
+        Δt,
+        CurrentPaneScreenOrigin,
+        CurrentPaneScaleFactor,
+        CustomCanvasPointerCaptureActive);
+    if (!CustomCanvasRendered)
     {
-        RenderCanvasPane(Surface, CanvasBounds, PrimaryProjection, 0u, ConstructedCount, Input, OverlayOpenBefore);
-    }
-    else
-    {
-        const float       PaneGap = 2.0f;
-        const float       HalfW   = (CanvasBounds.Width - PaneGap) * 0.5f;
-        const Rectangle2D LeftPane{ CanvasBounds.X, CanvasBounds.Y, HalfW, CanvasBounds.Height };
-        const Rectangle2D RightPane{ LeftPane.Right() + PaneGap, CanvasBounds.Y, HalfW, CanvasBounds.Height };
+        if (!SplitViewportEnabled)
+        {
+            RenderCanvasPane(Surface, CanvasBounds, PrimaryProjection, 0u, ConstructedCount, Input, OverlayOpenBefore);
+        }
+        else
+        {
+            const float       PaneGap = 2.0f;
+            const float       HalfW   = (CanvasBounds.Width - PaneGap) * 0.5f;
+            const Rectangle2D LeftPane{ CanvasBounds.X, CanvasBounds.Y, HalfW, CanvasBounds.Height };
+            const Rectangle2D RightPane{ LeftPane.Right() + PaneGap, CanvasBounds.Y, HalfW, CanvasBounds.Height };
 
-        Surface.FillRectangle(CanvasBounds, ColorRgba{ 38, 38, 38, 255 });
-        RenderCanvasPane(Surface, LeftPane, PrimaryProjection, 0u, ConstructedCount, Input, OverlayOpenBefore);
-        RenderCanvasPane(Surface, RightPane, SecondaryProjection, 1u, ConstructedCount, Input, OverlayOpenBefore);
-    }
+            Surface.FillRectangle(CanvasBounds, ColorRgba{ 38, 38, 38, 255 });
+            RenderCanvasPane(Surface, LeftPane, PrimaryProjection, 0u, ConstructedCount, Input, OverlayOpenBefore);
+            RenderCanvasPane(Surface, RightPane, SecondaryProjection, 1u, ConstructedCount, Input, OverlayOpenBefore);
+        }
 
-    if (DiagnosticsVisible)
-    {
-        RenderDiagnosticsPanel(Surface, CanvasBounds, ConstructedCount, VisibleCount, Input);
+        if (DiagnosticsVisible)
+        {
+            RenderDiagnosticsPanel(Surface, CanvasBounds, ConstructedCount, VisibleCount, Input);
+        }
     }
 
     // 3. Viewport Footer (.viewport-footer: 46px height)
@@ -3538,7 +3554,7 @@ void ViewportPanel::Render(
             WorkspaceButtonBounds,
             WorkspaceOptions.data(),
             AvailableWorkspaceCount,
-            0u,
+            SelectedWorkspaceIndex,
             IncomingInput.PrimaryPointer,
             ChosenWorkspace);
         if (Choice.Clicked && ChosenWorkspace < AvailableWorkspaceCount)
@@ -3572,6 +3588,8 @@ void ViewportPanel::PresentInImGuiPane(double Δt, float ScaleFactor)
 
     const Rectangle2D ScreenBounds{ WinPos.x, TopY, WinSize.x, PaneH };
     const Rectangle2D LogicalBounds{ 0.0f, 0.0f, WinSize.x / SafeScale, PaneH / SafeScale };
+    CurrentPaneScreenOrigin = { ScreenBounds.X, ScreenBounds.Y };
+    CurrentPaneScaleFactor  = SafeScale;
 
     PixelSpace WindowSurface(ImGui::GetWindowDrawList(), { ScreenBounds.X, ScreenBounds.Y }, SafeScale);
     PixelSpace ForegroundSurface(ImGui::GetForegroundDrawList(), { ScreenBounds.X, ScreenBounds.Y }, SafeScale);
@@ -3579,7 +3597,12 @@ void ViewportPanel::PresentInImGuiPane(double Δt, float ScaleFactor)
     PaneInputReading Input = WorkspaceAppearance::CaptureImGuiPaneInput(ScreenBounds, SafeScale);
     WorkspaceAppearance::EnforcePanePointerOwnership(this, Input);
     Render(WindowSurface, LogicalBounds, Input, Δt, &ForegroundSurface);
-    WorkspaceAppearance::UpdatePanePointerOwnership(this, ScreenBounds, SafeScale, Input, QueryWorkspaceDropdownOpen());
+    WorkspaceAppearance::UpdatePanePointerOwnership(
+        this,
+        ScreenBounds,
+        SafeScale,
+        Input,
+        QueryWorkspaceDropdownOpen() || CustomCanvasPointerCaptureActive);
 }
 
 } // namespace Frontier

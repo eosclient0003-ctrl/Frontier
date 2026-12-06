@@ -17,11 +17,13 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Frontier
@@ -228,6 +230,14 @@ public:
     using ConstructCanvasDropCallback = std::function<void(int32_t TemplateIndex, int32_t PresetIndex, Point2D CanvasLogicalPos)>;
     using ConstructApplyCallback      = std::function<void(std::string_view RegistryKey, std::string_view CustomTitle)>;
     using WorkspaceSwitchCallback     = std::function<void(uint32_t WorkspaceIndex)>;
+    using WorkspaceCanvasRenderer     = std::function<bool(
+        PixelSpace&,
+        Rectangle2D,
+        const PaneInputReading&,
+        double,
+        Point2D,
+        float,
+        bool&)>;
 
     ViewportPanel() noexcept;
     ~ViewportPanel() noexcept;
@@ -256,7 +266,16 @@ public:
     void ConfigureProbeReadoutText(std::string_view ReadoutText);
     void ConfigureSceneTitle(std::string_view Title);
     void ConfigureWorkspaceSwitchCallback(WorkspaceSwitchCallback Callback);
-    void ConfigureWorkspaceOptionCount(uint32_t Count) noexcept { WorkspaceOptionCount = (Count >= 3u) ? 3u : 2u; }
+    void ConfigureWorkspaceCanvasRenderer(WorkspaceCanvasRenderer Renderer) { WorkspaceCanvasRenderCallback = std::move(Renderer); }
+    void ConfigureWorkspaceOptionCount(uint32_t Count) noexcept
+    {
+        WorkspaceOptionCount = (Count >= 3u) ? 3u : 2u;
+        ActiveWorkspaceIndex = std::min(ActiveWorkspaceIndex, WorkspaceOptionCount - 1u);
+    }
+    void ConfigureActiveWorkspaceIndex(uint32_t Index) noexcept
+    {
+        ActiveWorkspaceIndex = std::min(Index, WorkspaceOptionCount - 1u);
+    }
     void ConfigureExecutionMode(ViewportExecutionMode Mode, bool Paused = false) noexcept;
     void TogglePlayPause() noexcept;
     void RequestSimulationStep() noexcept { StepRequested = true; }
@@ -350,7 +369,12 @@ private:
     bool                       WorkspaceDropdownOpen       = false;                           // [-]   - Workspace selector open
     Rectangle2D                WorkspaceButtonBounds       {};                                // [px]  - Workspace selector trigger bounds
     WorkspaceSwitchCallback    WorkspaceSelectionCallback {};                                // [-]   - Integrated editor workspace transition callback
+    WorkspaceCanvasRenderer    WorkspaceCanvasRenderCallback {};                             // [-]   - Optional embedded workspace content rendered inside this shared viewport
     uint32_t                   WorkspaceOptionCount        = 2u;                               // [cnt] - Scene/Fracture plus optional UV workspace
+    uint32_t                   ActiveWorkspaceIndex       = 0u;                               // [idx] - Selected integrated workspace label
+    Point2D                    CurrentPaneScreenOrigin    {};                                 // [px]  - Physical origin of the containing ImGui viewport pane
+    float                      CurrentPaneScaleFactor     = 1.0f;                             // [x]   - DPI scale for embedded workspace rendering
+    bool                       CustomCanvasPointerCaptureActive = false;                     // [-]   - Embedded workspace holds pointer drag capture
     bool                       HeaderDebugDropdownOpen = false;                                   // [-]   - Header Debug View DropdownSelector open
     bool                       DebugDropdownOpen       = false;                                   // [-]   - Debug View DropdownSelector open
     bool                       EngineDropdownOpen      = false;                                   // [-]   - Render Engine DropdownSelector open

@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 
 namespace Frontier::Workspaces
@@ -76,6 +77,12 @@ UVViewportHost::UVViewportHost()
 UVViewportHost::~UVViewportHost()
 {
     WorkspaceAppearance::ReleasePanePointerOwnership(this);
+}
+
+void UVViewportHost::ConfigureEmbeddedPresentationTransform(Point2D PhysicalOrigin, float ScaleFactor) noexcept
+{
+    PaneScreenOrigin = PhysicalOrigin;
+    PaneScaleFactor = std::clamp(std::isfinite(ScaleFactor) ? ScaleFactor : 1.0f, 0.25f, 4.0f);
 }
 
 void UVViewportHost::AttachSession(UVWorkspaceSession* TargetSession) noexcept
@@ -986,7 +993,47 @@ void UVViewportHost::Render(
 
     Rectangle2D PlanarRect  {};
     Rectangle2D SpatialRect {};
-    ProjectionPane.RenderViewportCanvas(Surface, CanvasBounds, Input, !PointerOverOverlayControls, &PlanarRect, &SpatialRect);
+    if (Session->QuerySceneGeometrySelectionPromptVisible())
+    {
+        PlanarRect  = ExpectedPlanarRect;
+        SpatialRect = ExpectedSpatialRect;
+        Surface.FillRectangle(CanvasBounds, Theme.WellBg);
+        Surface.StrokeRectangle(CanvasBounds, Theme.BorderSubtle, 9.0f, 1.0f);
+
+        const char* PromptTitle = "Select Scene geometry";
+        const char* PromptDetail = "Choose a geometry object in the Outliner to load its UVs here.";
+        const Rectangle2D PromptPane = (HostRole == UVViewportHostMode::Dedicated3D && SpatialRect.Width > 0.0f)
+            ? SpatialRect
+            : ((PlanarRect.Width > 0.0f) ? PlanarRect : CanvasBounds);
+        const float TitleWidth = WorkspaceAppearance::MeasureWeightedTextWidth(
+            Surface,
+            FontWeightClass::Medium,
+            13.0f,
+            PromptTitle);
+        const float DetailWidth = WorkspaceAppearance::MeasureWeightedTextWidth(
+            Surface,
+            FontWeightClass::Regular,
+            9.5f,
+            PromptDetail);
+        WorkspaceAppearance::ConstructWeightedText(
+            Surface,
+            FontWeightClass::Medium,
+            { PromptPane.Center().X - TitleWidth * 0.5f, PromptPane.Center().Y - 12.0f },
+            13.0f,
+            Theme.TextPrimary,
+            PromptTitle);
+        WorkspaceAppearance::ConstructWeightedText(
+            Surface,
+            FontWeightClass::Regular,
+            { PromptPane.Center().X - DetailWidth * 0.5f, PromptPane.Center().Y + 10.0f },
+            9.5f,
+            Theme.TextMuted,
+            PromptDetail);
+    }
+    else
+    {
+        ProjectionPane.RenderViewportCanvas(Surface, CanvasBounds, Input, !PointerOverOverlayControls, &PlanarRect, &SpatialRect);
+    }
     LastSpatialRectLogical = SpatialRect;
 
     {
@@ -1584,8 +1631,7 @@ void UVViewportHost::PresentInImGuiPane(double Δt, float ScaleFactor)
 
     const Rectangle2D ScreenBounds{ WinPos.x, TopY, WinSize.x, PaneH };
     const Rectangle2D LogicalBounds{ 0.0f, 0.0f, WinSize.x / SafeScale, PaneH / SafeScale };
-    PaneScreenOrigin = { ScreenBounds.X, ScreenBounds.Y };
-    PaneScaleFactor  = SafeScale;
+    ConfigureEmbeddedPresentationTransform({ ScreenBounds.X, ScreenBounds.Y }, SafeScale);
 
     PixelSpace       Surface(ImGui::GetWindowDrawList(), { ScreenBounds.X, ScreenBounds.Y }, SafeScale);
     PaneInputReading Input = WorkspaceAppearance::CaptureImGuiPaneInput(ScreenBounds, SafeScale);
@@ -1616,66 +1662,72 @@ void UVViewportHost::PresentInImGuiPane(double Δt, float ScaleFactor)
         Input,
         Interactor.QueryDragCaptureActive() || ProjectionPane.QuerySplitterDragActive());
 
-    if (Session != nullptr && HostRole != UVViewportHostMode::Dedicated2D)
+    RegisterContentBrowserViewportTargets();
+}
+
+void UVViewportHost::RegisterContentBrowserViewportTargets()
+{
+    if (Session == nullptr || HostRole == UVViewportHostMode::Dedicated2D)
     {
-        if (ContentBrowserPanel* Browser = Session->QueryBrowserPanel())
+        return;
+    }
+    if (ContentBrowserPanel* Browser = Session->QueryBrowserPanel())
+    {
+        Rectangle2D BrowserSpatialBounds {};
+        if (LastSpatialRectLogical.Width > 8.0f && LastSpatialRectLogical.Height > 8.0f)
         {
-            Rectangle2D BrowserSpatialBounds {};
-            if (LastSpatialRectLogical.Width > 8.0f && LastSpatialRectLogical.Height > 8.0f)
+            const Rectangle2D PhysicalSpatial {
+                PaneScreenOrigin.X + LastSpatialRectLogical.X * PaneScaleFactor,
+                PaneScreenOrigin.Y + LastSpatialRectLogical.Y * PaneScaleFactor,
+                LastSpatialRectLogical.Width * PaneScaleFactor,
+                LastSpatialRectLogical.Height * PaneScaleFactor,
+            };
+            const float DrawerTopY = Browser->QueryDrawerTopPhysicalY();
+            if (PhysicalSpatial.Y < DrawerTopY)
             {
-                const Rectangle2D PhysicalSpatial {
-                    PaneScreenOrigin.X + LastSpatialRectLogical.X * SafeScale,
-                    PaneScreenOrigin.Y + LastSpatialRectLogical.Y * SafeScale,
-                    LastSpatialRectLogical.Width * SafeScale,
-                    LastSpatialRectLogical.Height * SafeScale,
-                };
-                const float DrawerTopY = Browser->QueryDrawerTopPhysicalY();
-                if (PhysicalSpatial.Y < DrawerTopY)
+                Rectangle2D ClippedPhysical = PhysicalSpatial;
+                if (ClippedPhysical.Bottom() > DrawerTopY)
                 {
-                    Rectangle2D ClippedPhysical = PhysicalSpatial;
-                    if (ClippedPhysical.Bottom() > DrawerTopY)
-                    {
-                        ClippedPhysical.Height = std::max(0.0f, DrawerTopY - ClippedPhysical.Y);
-                    }
-                    if (ClippedPhysical.Height >= 16.0f)
-                    {
-                        BrowserSpatialBounds = Browser->MapPhysicalToLogicalBounds(ClippedPhysical);
-                    }
+                    ClippedPhysical.Height = std::max(0.0f, DrawerTopY - ClippedPhysical.Y);
+                }
+                if (ClippedPhysical.Height >= 16.0f)
+                {
+                    BrowserSpatialBounds = Browser->MapPhysicalToLogicalBounds(ClippedPhysical);
                 }
             }
-
-            Browser->RegisterMatCapSlot(MatCapSlotRegistration{
-                "uv.viewport3d.surface",
-                "3D Viewport Surface MatCap",
-                BrowserSpatialBounds,
-                [Sess = Session](uint8_t SlotOrdinal, const ContentRepositoryEntry&)
-                {
-                    if (Sess != nullptr)
-                    {
-                        Sess->ApplyMatCapToActiveSelection(SlotOrdinal, true);
-                    }
-                },
-            });
-            Browser->RegisterColourSlot(ColourSlotRegistration{
-                "uv.viewport3d.albedo_colour",
-                "3D Surface Albedo Colour",
-                BrowserSpatialBounds,
-                nullptr,
-                [Sess = Session](ColorRgba AssignedRgba, const ColourSwatchEntry&)
-                {
-                    if (Sess != nullptr)
-                    {
-                        Sess->ApplySurfaceAlbedoColour(
-                            {
-                                static_cast<float>(AssignedRgba.Red) / 255.0f,
-                                static_cast<float>(AssignedRgba.Green) / 255.0f,
-                                static_cast<float>(AssignedRgba.Blue) / 255.0f,
-                            },
-                            true);
-                    }
-                },
-            });
         }
+
+        Browser->RegisterMatCapSlot(MatCapSlotRegistration{
+            "uv.viewport3d.surface",
+            "3D Viewport Surface MatCap",
+            BrowserSpatialBounds,
+            [Sess = Session](uint8_t SlotOrdinal, const ContentRepositoryEntry&)
+            {
+                if (Sess != nullptr)
+                {
+                    Sess->ApplyMatCapToActiveSelection(SlotOrdinal, true);
+                }
+            },
+        });
+        Browser->RegisterColourSlot(ColourSlotRegistration{
+            "uv.viewport3d.albedo_colour",
+            "3D Surface Albedo Colour",
+            BrowserSpatialBounds,
+            nullptr,
+            [Sess = Session](ColorRgba AssignedRgba, const ColourSwatchEntry&)
+            {
+                if (Sess != nullptr)
+                {
+                    Sess->ApplySurfaceAlbedoColour(
+                        {
+                            static_cast<float>(AssignedRgba.Red) / 255.0f,
+                            static_cast<float>(AssignedRgba.Green) / 255.0f,
+                            static_cast<float>(AssignedRgba.Blue) / 255.0f,
+                        },
+                        true);
+                }
+            },
+        });
     }
 }
 

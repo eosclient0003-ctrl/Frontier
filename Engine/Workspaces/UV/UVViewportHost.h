@@ -45,6 +45,11 @@ public:
     [[nodiscard]] ViewportProjectionPane&       AccessProjectionPane() noexcept { return ProjectionPane; }
     [[nodiscard]] const ViewportProjectionPane& InspectProjectionPane() const noexcept { return ProjectionPane; }
     [[nodiscard]] UVViewportInteractor&         AccessInteractor() noexcept { return Interactor; }
+    [[nodiscard]] bool                          QueryPointerCaptureActive() const noexcept
+    {
+        return Interactor.QueryDragCaptureActive() || ProjectionPane.QuerySplitterDragActive();
+    }
+    void ConfigureEmbeddedPresentationTransform(Point2D PhysicalOrigin, float ScaleFactor) noexcept;
     [[nodiscard]] bool                          QueryDirectiveSheetOpen() const noexcept { return ViewportDirectiveSheetOpen; }
     [[nodiscard]] ViewportDirectiveSheetCategory    QueryDirectiveSheetKind() const noexcept { return ActiveDirectiveSheetKind; }
 
@@ -57,8 +62,10 @@ public:
     void PresentInImGuiPane(double Δt, float ScaleFactor = 1.0f);
 
 private:
+    friend class UVWorkspaceHost;
     void SynchronizeProjectionPolicy() noexcept;
     void RefreshCachedIslandCount() noexcept;
+    void RegisterContentBrowserViewportTargets();
 
     UVWorkspaceSession*         Session                 = nullptr;
     UVViewportHostMode          HostRole                = UVViewportHostMode::DualCombined;

@@ -15,6 +15,7 @@
 #include "Engine/Lifecycle/LifecycleSequence.h"
 #include "Engine/Lifecycle/RuntimeLifecycle.h"
 #include "Engine/Lifecycle/WorkspaceLifecycle.h"
+#include "Engine/Workspaces/UV/UVWorkspaceHost.h"
 #include "Exhibits/SoftwareCanvasRasterizer.h"
 
 #include <imgui.h>
@@ -345,6 +346,85 @@ static_assert(
 //------------------------------------------------------------------------------------------------------------------------
 
 #if FRONTIER_EDITOR_ENABLED
+[[nodiscard]] bool ValidateUVSceneSelectionBinding()
+{
+    using namespace Frontier;
+    using namespace Frontier::Workspaces;
+
+    UVWorkspaceHost Host{};
+    GeometrySpace::ConstructedSampleAsset SceneAsset =
+        GeometrySpace::ConstructSamplePolygonNetwork(GeometrySpace::SampleAssetPreset::AeroCoupeGT);
+    const uint32_t ExpectedFaceCount = static_cast<uint32_t>(SceneAsset.Network.Faces.size());
+    if (!VerifyCondition(ExpectedFaceCount > 0u, "UV scene-selection fixture has geometry"))
+    {
+        return false;
+    }
+
+    Host.SynchronizeSceneGeometrySelection(nullptr, 0u, {});
+    if (!VerifyCondition(
+            Host.InspectSession().QuerySceneGeometrySelectionPromptVisible(),
+            "Integrated UV host prompts when no Scene geometry is selected"))
+    {
+        return false;
+    }
+
+    Host.SynchronizeSceneGeometrySelection(&SceneAsset.Network, 41u, "Scene Aero Coupe");
+    const UVWorkspaceSession& LoadedSession = Host.InspectSession();
+    if (!VerifyCondition(
+            !LoadedSession.QuerySceneGeometrySelectionPromptVisible() &&
+                LoadedSession.SceneGeometrySourceActive &&
+                LoadedSession.Asset.Network.NetworkTitle == "Scene Aero Coupe" &&
+                LoadedSession.Asset.Network.Faces.size() == ExpectedFaceCount &&
+                LoadedSession.Asset.UDIMTiles.size() == 2u &&
+                LoadedSession.Asset.Layers.InspectLayers().size() == 1u,
+            "Selected Scene mesh, title, UV tiles, and editable layer load into the UV session"))
+    {
+        return false;
+    }
+
+    const float SourceU = SceneAsset.Network.Edges.front().ParameterUV.U;
+    Host.AccessSession().Asset.Network.Edges.front().ParameterUV.U = SourceU + 0.25f;
+    if (!VerifyCondition(
+            SceneAsset.Network.Edges.front().ParameterUV.U == SourceU,
+            "UV edits operate on a session copy and do not mutate the Scene source mesh"))
+    {
+        return false;
+    }
+    if (!VerifyCondition(
+            Host.AccessSession().ResetCurrentAsset() &&
+                Host.InspectSession().SceneGeometrySourceActive &&
+                Host.InspectSession().Asset.Network.Edges.front().ParameterUV.U == SourceU,
+            "Reset restores the selected Scene mesh baseline instead of switching to the default sample"))
+    {
+        return false;
+    }
+
+    Host.AccessSession().LoadSamplePreset(GeometrySpace::SampleAssetPreset::ControlledIntegrator);
+    Host.SynchronizeSceneGeometrySelection(&SceneAsset.Network, 41u, "Scene Aero Coupe");
+    if (!VerifyCondition(
+            Host.InspectSession().ActivePreset == GeometrySpace::SampleAssetPreset::ControlledIntegrator &&
+                !Host.InspectSession().SceneGeometrySourceActive &&
+                Host.InspectSession().Asset.Network.NetworkTitle == "Controlled Integrator",
+            "Loading a UV sample is not overwritten while Scene selection stays unchanged"))
+    {
+        return false;
+    }
+
+    Host.SynchronizeSceneGeometrySelection(&SceneAsset.Network, 42u, "Renamed Scene Aero Coupe");
+    if (!VerifyCondition(
+            Host.InspectSession().SceneGeometrySourceActive &&
+                Host.InspectSession().Asset.Network.NetworkTitle == "Renamed Scene Aero Coupe",
+            "Changing the Scene selection refreshes the UV source"))
+    {
+        return false;
+    }
+
+    Host.SynchronizeSceneGeometrySelection(nullptr, 0u, {});
+    return VerifyCondition(
+        Host.InspectSession().QuerySceneGeometrySelectionPromptVisible(),
+        "Clearing Scene selection replaces stale UV preview with an explicit prompt");
+}
+
 [[nodiscard]] bool ValidateEditorLifecycleExhibit(const std::filesystem::path& OutputDirectory)
 {
     using Frontier::Lifecycle::EditorLifecycle;
@@ -605,6 +685,11 @@ int main()
     }
 
 #if FRONTIER_EDITOR_ENABLED
+    if (!ValidateUVSceneSelectionBinding())
+    {
+        return 1;
+    }
+
     const auto OutputDir = Frontier::Exhibits::ResolveRepositoryRootPath() / "Exhibits/Images/Lifecycle";
     if (!ValidateEditorLifecycleExhibit(OutputDir))
     {

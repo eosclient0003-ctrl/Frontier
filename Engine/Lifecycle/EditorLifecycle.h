@@ -243,6 +243,7 @@ private:
     [[nodiscard]] bool EnsureUVWorkspaceReady();
     void TeardownUVWorkspace() noexcept;
     [[nodiscard]] bool AttachSelectedSceneGeometryToFracture(std::string& OutDiagnostic);
+    void SynchronizeSelectedSceneGeometryToUV();
     void ConfigureSceneContentBrowserActivationCallback();
     void PresentFractureOutlinerInImGui();
     void PresentFractureViewportInImGui();
@@ -294,6 +295,11 @@ private:
     std::unique_ptr<GeometricRaster::ShowcaseWorldSceneBundle>       ShowcaseBundle       {}; // [-] - Mounted default world scene & Outliner tokens
     std::unique_ptr<::Frontier::Workspaces::Fracture::FractureWorkspaceHost> FractureWorkspaceHostPtr {}; // [-] - Lazily mounted integrated Fracture authoring host
     std::unique_ptr<::Frontier::Workspaces::UVWorkspaceHost>         UVWorkspaceHostPtr    {}; // [-] - Persistent integrated UV panels/session
+    const GeometricRaster::ShowcaseWorldSceneBundle*                 UVSceneSelectionBundleCached = nullptr;
+    OutlinerSlotToken                                                UVSceneSelectionTokenCached {};
+    uint32_t                                                         UVSceneSelectionClusterIndexCached = UINT32_MAX;
+    const void*                                                      UVSceneSelectionPyramidCached = nullptr;
+    const GeometrySpace::PolygonNetwork*                             UVSceneSelectionNetworkCached = nullptr;
     std::unique_ptr<GeometricRaster::UVWorkspaceRasterizer>          UVWorkspaceRasterizerPtr {}; // [-] - Editor-owned UV GPU raster resources
     WorldEnvironmentRegistry                                         EnvironmentRegistry  {}; // [-] - Authoritative Environment Outliner & WorldScene registry
     World::WorldInstanceRegister                                     WorldRegister        {}; // [-] - Contiguous SoA world instance register

@@ -83,6 +83,89 @@ void UVWorkspaceHost::ConfigurePresentation(double DeltaSeconds, float ScaleFact
     PresentationScaleFactor = std::clamp(std::isfinite(ScaleFactor) ? ScaleFactor : 1.0f, 0.25f, 4.0f);
 }
 
+void UVWorkspaceHost::SynchronizeSceneGeometrySelection(
+    const GeometrySpace::PolygonNetwork* SourceNetwork,
+    uint32_t                             SelectionIdentifier,
+    std::string_view                     SceneObjectTitle)
+{
+    const bool HasValidSource = SourceNetwork != nullptr && SelectionIdentifier != 0u &&
+        !SourceNetwork->Faces.empty();
+    if (!HasValidSource)
+    {
+        if (!HasSynchronizedSceneSelection || LastSceneSelectionWasValid)
+        {
+            Session.ClearSceneGeometrySelection();
+        }
+        HasSynchronizedSceneSelection = true;
+        LastSceneSelectionWasValid = false;
+        LastSceneSelectionLoadFailed = false;
+        LastSceneSelectionIdentifier = 0u;
+        LastSceneSourceNetwork = nullptr;
+        LastSceneNetworkRevision = 0ull;
+        LastSceneUVRevision = 0ull;
+        LastSceneShadingRevision = 0ull;
+        LastSceneObjectTitle.clear();
+        return;
+    }
+
+    const std::string_view ResolvedTitle = SceneObjectTitle.empty()
+        ? std::string_view(SourceNetwork->NetworkTitle)
+        : SceneObjectTitle;
+    const bool SameSource = HasSynchronizedSceneSelection && LastSceneSelectionWasValid &&
+        LastSceneSelectionIdentifier == SelectionIdentifier &&
+        LastSceneSourceNetwork == SourceNetwork &&
+        LastSceneNetworkRevision == SourceNetwork->NetworkRevision &&
+        LastSceneUVRevision == SourceNetwork->UVRevision &&
+        LastSceneShadingRevision == SourceNetwork->ShadingRevision;
+    if (SameSource)
+    {
+        if (Session.SceneGeometrySourceActive && !ResolvedTitle.empty() &&
+            std::string_view(LastSceneObjectTitle) != ResolvedTitle)
+        {
+            LastSceneObjectTitle = ResolvedTitle;
+            Session.Asset.Network.NetworkTitle = LastSceneObjectTitle;
+            Session.StatusBannerText = "Scene geometry · " + LastSceneObjectTitle;
+        }
+        return;
+    }
+
+    const bool SameFailedSource = HasSynchronizedSceneSelection && LastSceneSelectionLoadFailed &&
+        LastSceneSelectionIdentifier == SelectionIdentifier &&
+        LastSceneSourceNetwork == SourceNetwork &&
+        LastSceneNetworkRevision == SourceNetwork->NetworkRevision &&
+        LastSceneUVRevision == SourceNetwork->UVRevision &&
+        LastSceneShadingRevision == SourceNetwork->ShadingRevision;
+    if (SameFailedSource)
+    {
+        return;
+    }
+
+    if (!Session.LoadSceneGeometry(*SourceNetwork, ResolvedTitle))
+    {
+        Session.ClearSceneGeometrySelection();
+        HasSynchronizedSceneSelection = true;
+        LastSceneSelectionWasValid = false;
+        LastSceneSelectionLoadFailed = true;
+        LastSceneSelectionIdentifier = SelectionIdentifier;
+        LastSceneSourceNetwork = SourceNetwork;
+        LastSceneNetworkRevision = SourceNetwork->NetworkRevision;
+        LastSceneUVRevision = SourceNetwork->UVRevision;
+        LastSceneShadingRevision = SourceNetwork->ShadingRevision;
+        LastSceneObjectTitle = ResolvedTitle;
+        return;
+    }
+
+    HasSynchronizedSceneSelection = true;
+    LastSceneSelectionWasValid = true;
+    LastSceneSelectionLoadFailed = false;
+    LastSceneSelectionIdentifier = SelectionIdentifier;
+    LastSceneSourceNetwork = SourceNetwork;
+    LastSceneNetworkRevision = SourceNetwork->NetworkRevision;
+    LastSceneUVRevision = SourceNetwork->UVRevision;
+    LastSceneShadingRevision = SourceNetwork->ShadingRevision;
+    LastSceneObjectTitle = ResolvedTitle;
+}
+
 void UVWorkspaceHost::AttachContentBrowserPanel(ContentBrowserPanel* TargetPanel)
 {
     BoundBrowserPanel = TargetPanel;
@@ -385,6 +468,131 @@ void UVWorkspaceHost::ConfigureCentralSplitRatio(float SplitRatio) noexcept
     {
         RegisteredDockContainer->ConfigurePaneSplitRatio(Viewport3DPaneToken, ClampedSplitRatio);
     }
+}
+
+bool UVWorkspaceHost::RenderSharedViewport(
+    PixelSpace& Surface,
+    Rectangle2D Bounds,
+    const PaneInputReading& Input,
+    double DeltaSeconds,
+    Point2D PhysicalScreenOrigin,
+    float ScaleFactor,
+    bool& OutPointerCaptureActive)
+{
+    OutPointerCaptureActive = false;
+    if (Bounds.Width <= 24.0f || Bounds.Height <= 24.0f)
+    {
+        return true;
+    }
+
+    const float SafeScale = std::clamp(std::isfinite(ScaleFactor) ? ScaleFactor : 1.0f, 0.25f, 4.0f);
+    const float Gap = 2.0f;
+    const float UsableWidth = std::max(2.0f, Bounds.Width - Gap);
+    const float StoredRightSplitRatio = Session.WorkspaceConfig.InspectUVPreferences().CentralDockSplitRatioNormalized;
+    const float RightSplitRatio = std::clamp(
+        std::isfinite(StoredRightSplitRatio) ? StoredRightSplitRatio : 0.50f,
+        0.10f,
+        0.85f);
+    float SplitX = Bounds.X + UsableWidth * (1.0f - RightSplitRatio);
+    const Rectangle2D DividerHitBounds{ SplitX - 5.0f, Bounds.Y, Gap + 10.0f, Bounds.Height };
+    const Point2D Cursor{ Input.PrimaryPointer.X, Input.PrimaryPointer.Y };
+    if (Input.PrimaryPointer.Pressed && DividerHitBounds.Contains(Cursor))
+    {
+        SharedViewportDividerDragging = true;
+    }
+    if (SharedViewportDividerDragging && (Input.PrimaryPointer.Down || Input.PrimaryPointer.Pressed))
+    {
+        ConfigureCentralSplitRatio(1.0f - (Cursor.X - Bounds.X) / UsableWidth);
+    }
+    else if (SharedViewportDividerDragging && (Input.PrimaryPointer.Released || !Input.PrimaryPointer.Down))
+    {
+        SharedViewportDividerDragging = false;
+    }
+
+    const float UpdatedStoredRightSplitRatio = Session.WorkspaceConfig.InspectUVPreferences().CentralDockSplitRatioNormalized;
+    const float CurrentRightSplitRatio = std::clamp(
+        std::isfinite(UpdatedStoredRightSplitRatio) ? UpdatedStoredRightSplitRatio : 0.50f,
+        0.10f,
+        0.85f);
+    SplitX = Bounds.X + UsableWidth * (1.0f - CurrentRightSplitRatio);
+    const Rectangle2D LeftBounds{ Bounds.X, Bounds.Y, SplitX - Bounds.X, Bounds.Height };
+    const Rectangle2D RightBounds{ SplitX + Gap, Bounds.Y, std::max(1.0f, Bounds.Right() - SplitX - Gap), Bounds.Height };
+    Surface.FillRectangle(Bounds, ColorRgba{ 11u, 12u, 14u, 255u });
+
+    PaneInputReading Input2D = Input;
+    PaneInputReading Input3D = Input;
+    if (LeftBounds.Contains(Cursor))
+    {
+        SharedKeyboardFocus2D = true;
+    }
+    else if (RightBounds.Contains(Cursor))
+    {
+        SharedKeyboardFocus2D = false;
+    }
+    Input2D.KeyboardFocused = Input.KeyboardFocused && SharedKeyboardFocus2D;
+    Input3D.KeyboardFocused = Input.KeyboardFocused && !SharedKeyboardFocus2D;
+
+    const bool Capture2D = ViewportHost2D.QueryPointerCaptureActive();
+    const bool Capture3D = ViewportHost3D.QueryPointerCaptureActive();
+    auto SuppressViewportPointer = [](PaneInputReading& PaneInput)
+    {
+        WorkspaceAppearance::SuppressPanePointerInput(PaneInput);
+        PaneInput.PointerDeltaX = 0.0f;
+        PaneInput.PointerDeltaY = 0.0f;
+    };
+    auto SuppressUncapturedPointerOutside = [&](PaneInputReading& PaneInput, Rectangle2D PaneBounds, bool Captured)
+    {
+        if (!PaneBounds.Contains(Cursor) && !Captured)
+        {
+            SuppressViewportPointer(PaneInput);
+        }
+    };
+
+    if (SharedViewportDividerDragging)
+    {
+        SuppressViewportPointer(Input2D);
+        SuppressViewportPointer(Input3D);
+    }
+    else
+    {
+        SuppressUncapturedPointerOutside(Input2D, LeftBounds, Capture2D);
+        SuppressUncapturedPointerOutside(Input3D, RightBounds, Capture3D);
+        if (ContentBrowserPanel* Browser = Session.QueryBrowserPanel())
+        {
+            const Point2D PhysicalCursor{
+                PhysicalScreenOrigin.X + Input.PrimaryPointer.X * SafeScale,
+                PhysicalScreenOrigin.Y + Input.PrimaryPointer.Y * SafeScale,
+            };
+            if (Browser->QueryBlocksPointerAt(PhysicalCursor))
+            {
+                if (!Capture2D)
+                {
+                    SuppressViewportPointer(Input2D);
+                }
+                if (!Capture3D)
+                {
+                    SuppressViewportPointer(Input3D);
+                }
+            }
+        }
+    }
+
+    ViewportHost2D.ConfigureEmbeddedPresentationTransform(PhysicalScreenOrigin, SafeScale);
+    ViewportHost3D.ConfigureEmbeddedPresentationTransform(PhysicalScreenOrigin, SafeScale);
+    ViewportHost2D.Render(Surface, LeftBounds, Input2D, DeltaSeconds);
+    ViewportHost3D.Render(Surface, RightBounds, Input3D, DeltaSeconds);
+
+    Surface.FillRectangle({ SplitX, Bounds.Y, Gap, Bounds.Height }, ColorRgba{ 20u, 21u, 24u, 255u });
+    Surface.StrokeLine(
+        { SplitX + Gap * 0.5f, Bounds.Y + 8.0f },
+        { SplitX + Gap * 0.5f, Bounds.Bottom() - 8.0f },
+        ColorRgba{ 98u, 104u, 115u, static_cast<uint8_t>(SharedViewportDividerDragging ? 210u : 90u) },
+        SharedViewportDividerDragging ? 2.0f : 1.0f);
+    ViewportHost3D.RegisterContentBrowserViewportTargets();
+
+    OutPointerCaptureActive = SharedViewportDividerDragging ||
+        ViewportHost2D.QueryPointerCaptureActive() || ViewportHost3D.QueryPointerCaptureActive();
+    return true;
 }
 
 void UVWorkspaceHost::PresentSidebarContextControl()
