@@ -35,9 +35,11 @@ struct UVTileDescriptor
 
 struct UVSpaceDocumentModel
 {
-    std::string                   DocumentTitle        { "AssetParameterization" }; // [-]  - .UVSpace document title
-    uint32_t                      GridColumns          = 10u;                       // [col]- UDIM horizontal row width (standard 10)
-    double                        ReferenceScaleMeters = 1.0;                       // [m]  - Real-world reference metric scale
+    std::string                   DocumentTitle                    { "AssetParameterization" }; // [-]  - .UVSpace document title
+    uint32_t                      GridColumns                      = 10u;                       // [col]- UDIM horizontal row width (standard 10)
+    double                        ReferenceScaleMeters             = 1.0;                       // [m]  - Real-world reference metric scale
+    float                         SplitRatioNormalized             = 0.50f;                     // [0-1] - Combined 2D/3D viewport split preference
+    float                         CentralDockSplitRatioNormalized  = 0.50f;                     // [0-1] - Dedicated docked 2D/3D pane split preference
     std::vector<UVTileDescriptor> Tiles                {};                          // [-]  - .UVTile layout descriptors
     std::vector<float>            ParameterizedUVPairs {};                          // [uv] - 64B-aligned [u0, v0, u1, v1...] stream
 };

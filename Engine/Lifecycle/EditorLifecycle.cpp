@@ -16,6 +16,7 @@
 #include "Engine/Components/Controls/NotificationSequence.h"
 #include "Engine/Editor/Inspectors/InspectorGpuBaker.h"
 #include "Engine/Workspaces/Fracture/FractureWorkspaceHost.h"
+#include "Engine/Workspaces/UV/UVWorkspaceHost.h"
 #include "Engine/SimulationSpace/PhysicsSpace/PhysicsDebugLog.h"
 #include "Engine/Constants/MathConstants.h"
 #include "Engine/Constants/EngineConstants.h"
@@ -146,9 +147,13 @@ bool EditorLifecycle::Initialize(const EditorStartupConfiguration& Configuration
                 Panes->Outliner.PresentInImGuiPane(CurrentStepSeconds, ControlCentre.QueryInterfaceScaleFactor());
             }
         }
-        else
+        else if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::Fracture)
         {
             PresentFractureOutlinerInImGui();
+        }
+        else if (UVWorkspaceHostPtr != nullptr)
+        {
+            UVWorkspaceHostPtr->PresentOutlinerSidebar();
         }
     };
     OutlinerPaneToken = DockContainer.RegisterPane(LeftDesc);
@@ -167,7 +172,7 @@ bool EditorLifecycle::Initialize(const EditorStartupConfiguration& Configuration
                 Panes->Viewport.PresentInImGuiPane(CurrentStepSeconds, ControlCentre.QueryInterfaceScaleFactor());
             }
         }
-        else
+        else if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::Fracture)
         {
             PresentFractureViewportInImGui();
         }
@@ -188,9 +193,13 @@ bool EditorLifecycle::Initialize(const EditorStartupConfiguration& Configuration
                 Panes->Inspector.PresentInImGuiPane(CurrentStepSeconds, ControlCentre.QueryInterfaceScaleFactor());
             }
         }
-        else
+        else if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::Fracture)
         {
             PresentFractureInspectorInImGui();
+        }
+        else if (UVWorkspaceHostPtr != nullptr)
+        {
+            UVWorkspaceHostPtr->PresentInspectorSidebar();
         }
     };
     InspectorPaneToken = DockContainer.RegisterPane(RightDesc);
@@ -212,6 +221,10 @@ bool EditorLifecycle::Initialize(const EditorStartupConfiguration& Configuration
     Initialized = true;
     if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
     {
+        const bool UvCanInitialize =
+            StartupConfig.VulkanDevice != nullptr && StartupConfig.VulkanDevice->Ready() &&
+            !StartupConfig.CompiledShaderDirectory.empty();
+        Panes->Viewport.ConfigureWorkspaceOptionCount(UvCanInitialize ? 3u : 2u);
         Panes->Viewport.ConfigureWorkspaceSwitchCallback(
             [this](uint32_t WorkspaceIndex)
             {
@@ -222,6 +235,10 @@ bool EditorLifecycle::Initialize(const EditorStartupConfiguration& Configuration
                 else if (WorkspaceIndex == static_cast<uint32_t>(EditorAuthoringWorkspace::Fracture))
                 {
                     (void)ActivateAuthoringWorkspace(EditorAuthoringWorkspace::Fracture);
+                }
+                else if (WorkspaceIndex == static_cast<uint32_t>(EditorAuthoringWorkspace::UV))
+                {
+                    (void)ActivateAuthoringWorkspace(EditorAuthoringWorkspace::UV);
                 }
             });
 
@@ -279,6 +296,10 @@ bool EditorLifecycle::EnsureFractureWorkspaceReady()
     if (!FractureWorkspaceHostPtr)
     {
         FractureWorkspaceHostPtr = std::make_unique<Workspaces::Fracture::FractureWorkspaceHost>();
+        const bool UvCanInitialize =
+            StartupConfig.VulkanDevice != nullptr && StartupConfig.VulkanDevice->Ready() &&
+            !StartupConfig.CompiledShaderDirectory.empty();
+        FractureWorkspaceHostPtr->AccessViewport().ConfigureWorkspaceOptionCount(UvCanInitialize ? 3u : 2u);
         FractureWorkspaceHostPtr->AccessViewport().ConfigureWorkspaceSwitchCallback(
             [this](uint32_t WorkspaceIndex)
             {
@@ -290,6 +311,10 @@ bool EditorLifecycle::EnsureFractureWorkspaceReady()
                 {
                     (void)ActivateAuthoringWorkspace(EditorAuthoringWorkspace::Fracture);
                 }
+                else if (WorkspaceIndex == static_cast<uint32_t>(EditorAuthoringWorkspace::UV))
+                {
+                    (void)ActivateAuthoringWorkspace(EditorAuthoringWorkspace::UV);
+                }
             });
         if (StartupConfig.VulkanDevice != nullptr && StartupConfig.VulkanDevice->Ready() &&
             !StartupConfig.CompiledShaderDirectory.empty())
@@ -300,6 +325,88 @@ bool EditorLifecycle::EnsureFractureWorkspaceReady()
         }
     }
     return FractureWorkspaceHostPtr != nullptr;
+}
+
+bool EditorLifecycle::EnsureUVWorkspaceReady()
+{
+    if (UVWorkspaceGpuReady && UVWorkspaceHostPtr != nullptr &&
+        UVWorkspaceRasterizerPtr != nullptr && UVWorkspaceRasterizerPtr->QueryReady())
+    {
+        return true;
+    }
+    if (StartupConfig.VulkanDevice == nullptr || !StartupConfig.VulkanDevice->Ready() ||
+        StartupConfig.CompiledShaderDirectory.empty())
+    {
+        return false;
+    }
+
+    auto CandidateRasterizer = std::make_unique<GeometricRaster::UVWorkspaceRasterizer>();
+    if (!CandidateRasterizer->InitializeRasterizer(
+            StartupConfig.VulkanDevice,
+            StartupConfig.CompiledShaderDirectory) || !CandidateRasterizer->QueryReady())
+    {
+        CandidateRasterizer->TeardownRasterizer();
+        if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
+        {
+            Panes->Viewport.ConfigureWorkspaceOptionCount(2u);
+        }
+        return false;
+    }
+
+    auto CandidateHost = std::make_unique<Workspaces::UVWorkspaceHost>();
+    if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
+    {
+        CandidateHost->AttachSceneSidebar(&Panes->Outliner, &Panes->Inspector);
+    }
+    (void)CandidateHost->AccessSession().InitializeGPUSolvers(
+        StartupConfig.VulkanDevice,
+        StartupConfig.CompiledShaderDirectory);
+    if (!CandidateHost->AttachVulkanRasterizer(CandidateRasterizer.get()))
+    {
+        CandidateHost->AccessSession().TeardownGPUSolvers();
+        (void)CandidateHost->AttachVulkanRasterizer(nullptr);
+        CandidateRasterizer->TeardownRasterizer();
+        if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
+        {
+            Panes->Viewport.ConfigureWorkspaceOptionCount(2u);
+        }
+        return false;
+    }
+
+    UVWorkspaceRasterizerPtr = std::move(CandidateRasterizer);
+    UVWorkspaceHostPtr      = std::move(CandidateHost);
+    UVWorkspaceGpuReady     = true;
+    UVWorkspaceHostPtr->RegisterDockPanes(DockContainer, false, false, -1.0f, false);
+    if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
+    {
+        Panes->Viewport.ConfigureWorkspaceOptionCount(3u);
+    }
+    return true;
+}
+
+void EditorLifecycle::TeardownUVWorkspace() noexcept
+{
+    if (StartupConfig.VulkanDevice != nullptr && StartupConfig.VulkanDevice->Ready())
+    {
+        StartupConfig.VulkanDevice->WaitQueueIdleSafe();
+    }
+
+    if (UVWorkspaceHostPtr != nullptr)
+    {
+        UVWorkspaceHostPtr->AttachContentBrowser(nullptr);
+        UVWorkspaceHostPtr->AttachSceneSidebar(nullptr, nullptr);
+        UVWorkspaceHostPtr->ConfigureDockPaneVisibility(DockContainer, false);
+        UVWorkspaceHostPtr->AccessSession().TeardownGPUSolvers();
+        (void)UVWorkspaceHostPtr->AttachVulkanRasterizer(nullptr);
+    }
+    if (UVWorkspaceRasterizerPtr != nullptr)
+    {
+        UVWorkspaceRasterizerPtr->TeardownRasterizer();
+    }
+
+    UVWorkspaceHostPtr.reset();
+    UVWorkspaceRasterizerPtr.reset();
+    UVWorkspaceGpuReady = false;
 }
 
 bool EditorLifecycle::AttachSelectedSceneGeometryToFracture(std::string& OutDiagnostic)
@@ -416,7 +523,10 @@ bool EditorLifecycle::AttachSelectedSceneGeometryToFracture(std::string& OutDiag
 
 bool EditorLifecycle::ActivateAuthoringWorkspace(EditorAuthoringWorkspace Workspace)
 {
-    if (!Initialized || (Workspace != EditorAuthoringWorkspace::Scene && Workspace != EditorAuthoringWorkspace::Fracture))
+    if (!Initialized ||
+        (Workspace != EditorAuthoringWorkspace::Scene &&
+         Workspace != EditorAuthoringWorkspace::Fracture &&
+         Workspace != EditorAuthoringWorkspace::UV))
     {
         return false;
     }
@@ -428,9 +538,17 @@ bool EditorLifecycle::ActivateAuthoringWorkspace(EditorAuthoringWorkspace Worksp
     {
         return false;
     }
+    if (Workspace == EditorAuthoringWorkspace::UV && !EnsureUVWorkspaceReady())
+    {
+        ControlCentre.AccessNotificationStream().Broadcast(
+            NotificationSeverity::Warning,
+            "UV workspace unavailable",
+            "A ready Vulkan device and compiled UV workspace shaders are required.");
+        return false;
+    }
 
     if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::Scene &&
-        Workspace == EditorAuthoringWorkspace::Fracture)
+        Workspace != EditorAuthoringWorkspace::Scene)
     {
         if (WorldSimulation.QueryPlaying())
         {
@@ -462,17 +580,36 @@ bool EditorLifecycle::ActivateAuthoringWorkspace(EditorAuthoringWorkspace Worksp
     WorkspaceAppearance::ResetAllPanePointerOwnership();
     WorkspaceAppearance::ClearOverlayPointerShield();
 
-    ActiveAuthoringWorkspace = Workspace;
     auto& BrowserPanel = ContentBrowserDrawer.AccessPanel();
+    BrowserPanel.AssignContentActivationCallback({});
     BrowserPanel.ClearColourSlots();
     BrowserPanel.ClearColourRampSlots();
     BrowserPanel.ClearMatCapSlots();
     BrowserPanel.ClearContentDropZones();
 
+    if (UVWorkspaceHostPtr != nullptr && Workspace != EditorAuthoringWorkspace::UV)
+    {
+        UVWorkspaceHostPtr->AttachContentBrowser(nullptr);
+        UVWorkspaceHostPtr->ConfigureDockPaneVisibility(DockContainer, false);
+    }
+    if (Workspace != EditorAuthoringWorkspace::Fracture && FractureWorkspaceHostPtr != nullptr)
+    {
+        FractureWorkspaceHostPtr->AttachContentBrowserPanel(nullptr);
+    }
+
+    const bool UVActive = (Workspace == EditorAuthoringWorkspace::UV);
+    DockContainer.TogglePaneVisibility(OutlinerPaneToken, true);
+    DockContainer.TogglePaneVisibility(ViewportPaneToken, !UVActive);
+    DockContainer.TogglePaneVisibility(InspectorPaneToken, true);
+    if (UVActive && UVWorkspaceHostPtr != nullptr)
+    {
+        UVWorkspaceHostPtr->ConfigureDockPaneVisibility(DockContainer, true);
+    }
+
+    ActiveAuthoringWorkspace = Workspace;
     if (Workspace == EditorAuthoringWorkspace::Fracture)
     {
         ContentBrowserDrawer.SynchronizeWorkspaceTargets(nullptr, nullptr);
-        BrowserPanel.AssignContentActivationCallback({});
         FractureWorkspaceHostPtr->AttachContentBrowserPanel(&BrowserPanel);
 
         const WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes();
@@ -495,12 +632,17 @@ bool EditorLifecycle::ActivateAuthoringWorkspace(EditorAuthoringWorkspace Worksp
             }
         }
     }
+    else if (Workspace == EditorAuthoringWorkspace::UV)
+    {
+        ContentBrowserDrawer.SynchronizeWorkspaceTargets(nullptr, nullptr);
+        if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
+        {
+            UVWorkspaceHostPtr->AttachSceneSidebar(&Panes->Outliner, &Panes->Inspector);
+        }
+        UVWorkspaceHostPtr->AttachContentBrowser(&ContentBrowserDrawer);
+    }
     else
     {
-        if (FractureWorkspaceHostPtr)
-        {
-            FractureWorkspaceHostPtr->AttachContentBrowserPanel(nullptr);
-        }
         ContentBrowserDrawer.ConfigureWorkspaceDomain(WorkspaceCategory::SceneWorld);
         if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
         {
@@ -532,6 +674,32 @@ bool EditorLifecycle::ActivateAuthoringWorkspace(EditorAuthoringWorkspace Worksp
     }
 
     return true;
+}
+
+bool EditorLifecycle::IntakeActiveUVWorkspaceFileDrop(
+    const std::filesystem::path& DroppedPath,
+    std::string&                 OutDiagnostic)
+{
+    if (ActiveAuthoringWorkspace != EditorAuthoringWorkspace::UV || UVWorkspaceHostPtr == nullptr)
+    {
+        OutDiagnostic = "The integrated UV workspace is not active.";
+        return false;
+    }
+    return UVWorkspaceHostPtr->IntakeExternalFileDrop(DroppedPath, OutDiagnostic);
+}
+
+void EditorLifecycle::ConfigureSceneLayerPersistenceBridge(OutlinerPanel& Outliner)
+{
+    Outliner.ConfigureSceneLayerChangeCallback(
+        [this, &Outliner](
+            std::span<const World::SceneLayerDescriptor>,
+            const World::SceneLayerFilterDescriptor&)
+        {
+            if (ShowcaseBundle != nullptr)
+            {
+                GeometricRaster::SynchronizeShowcaseSceneLayerMetadata(Outliner, *ShowcaseBundle);
+            }
+        });
 }
 
 void EditorLifecycle::ConfigureSceneContentBrowserActivationCallback()
@@ -877,6 +1045,7 @@ void EditorLifecycle::PopulateWorldSceneSession(uint32_t RenderWidthPx, uint32_t
     {
         return;
     }
+    Panes->Outliner.ConfigureSceneLayerChangeCallback({});
 
     // Persist a fresh screenshot of the outgoing active level BEFORE tearing down its scene resources.
     if (ShowcaseBundle != nullptr && ActiveLevelRenderedFrames > 0u &&
@@ -1159,6 +1328,7 @@ void EditorLifecycle::PopulateWorldSceneSession(uint32_t RenderWidthPx, uint32_t
         CamRec->RemovalProtected = true;
         CamRec->RemovalReason    = "Primary editor camera cannot be removed";
     }
+    ConfigureSceneLayerPersistenceBridge(Panes->Outliner);
 
     // Bind WorldInstanceRegister <-> OutlinerPanel <-> InspectorInstanceRegister BEFORE adopting environment/instances
     // so every active world body owns a real RAII CategoryInstanceHandle whose destructor cleans World, Outliner & Inspector!
@@ -1374,6 +1544,11 @@ void EditorLifecycle::PopulateWorldSceneSession(uint32_t RenderWidthPx, uint32_t
                 if (ActivePanes != nullptr)
                 {
                     EnvironmentRegistry.RefreshViewportConstructRegistry(ActivePanes->Viewport);
+                }
+                if (const OutlinerRecordEntry* ChangedEntry = Outliner->FindEntry(Outliner->QueryPrimarySelection());
+                    ChangedEntry != nullptr && ChangedEntry->Category == ConstructSlotCategory::Folder)
+                {
+                    Outliner->NotifySceneLayerMetadataChanged();
                 }
                 PendingInteractionWorldRefresh = true;
                 PendingInteractionSceneSync    = true;
@@ -2985,6 +3160,7 @@ OutlinerSlotToken EditorLifecycle::SpawnComponentClassPlacement(
         }
     }
 
+    Panes->Outliner.NotifySceneLayerMetadataChanged();
     SynchronizeShowcaseRendererAfterEdit(true);
     Panes->Outliner.SelectSingle(RootOutlinerSlot);
     return RootOutlinerSlot;
@@ -4226,6 +4402,14 @@ bool EditorLifecycle::ExecuteExternalDesktopTick(double Δt)
     const double SafeStep = (std::isfinite(Δt) && Δt > 0.0) ? std::min(Δt, MaxStep) : 0.0;
     CurrentStepSeconds    = SafeStep;
 
+    if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::UV)
+    {
+        EditorSequence.Tick(SafeStep);
+        LatestViewportTiming.EditorTickMs = static_cast<float>(
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - TickStart).count());
+        return !TerminationRequested;
+    }
+
     if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::Fracture)
     {
         if (FractureWorkspaceHostPtr)
@@ -4994,6 +5178,18 @@ bool EditorLifecycle::QueryRequiresContinuousRefresh() noexcept
         }
         return false;
     }
+    if (ActiveAuthoringWorkspace == EditorAuthoringWorkspace::UV)
+    {
+        if (UVWorkspaceHostPtr == nullptr)
+        {
+            return false;
+        }
+        const auto& Session = UVWorkspaceHostPtr->InspectSession();
+        return Session.FramebuffersDirty || Session.Framebuffer2DDirty || Session.Framebuffer3DDirty ||
+               Session.DeferredPlanarRefresh || Session.SpatialNavigationActive ||
+               Session.SpatialCameraComponent.QuerySettlingMotion() ||
+               Session.Gizmo2D.QueryDragging() || Session.Gizmo3D.QueryDragging();
+    }
 
     if (const WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
     {
@@ -5187,6 +5383,14 @@ void EditorLifecycle::PresentPrimaryEditorImGui(double Δt)
     ContentBrowserDrawer.AttachThemeRepository(&ControlCentre.QueryThemeRepository());
 
     const float UiScale = std::clamp(ControlCentre.QueryInterfaceScaleFactor(), 0.75f, 2.0f);
+    if (UVWorkspaceHostPtr != nullptr)
+    {
+        UVWorkspaceHostPtr->ConfigurePresentation(SafeStep, UiScale);
+        if (WorkspaceSessionPanes* Panes = Workspaces.AccessActivePanes())
+        {
+            UVWorkspaceHostPtr->AttachSceneSidebar(&Panes->Outliner, &Panes->Inspector);
+        }
+    }
     const Components::HostWindowReading HostReading = DockContainer.InspectHostWindow(Components::HostWindowToken{ 0u });
     const bool HostValid = HostReading.Active && HostReading.SurfaceExtent.PixelWidth > 0u && HostReading.SurfaceExtent.PixelHeight > 0u;
     const Rectangle2D Bounds = HostValid
@@ -5247,6 +5451,15 @@ void EditorLifecycle::PresentPrimaryEditorImGui(double Δt)
             {
                 (void)ActivateAuthoringWorkspace(EditorAuthoringWorkspace::Fracture);
             }
+            const bool UVCanInitialize =
+                StartupConfig.VulkanDevice != nullptr && StartupConfig.VulkanDevice->Ready() &&
+                !StartupConfig.CompiledShaderDirectory.empty();
+            ImGui::BeginDisabled(!UVCanInitialize);
+            if (ImGui::MenuItem("UV", nullptr, ActiveAuthoringWorkspace == EditorAuthoringWorkspace::UV))
+            {
+                (void)ActivateAuthoringWorkspace(EditorAuthoringWorkspace::UV);
+            }
+            ImGui::EndDisabled();
             ImGui::EndMenu();
         }
         ImGui::EndMainMenuBar();
@@ -5542,6 +5755,7 @@ void EditorLifecycle::Finalize() noexcept
 {
     if (!Initialized)
     {
+        TeardownUVWorkspace();
         if (FractureWorkspaceHostPtr)
         {
             FractureWorkspaceHostPtr->AttachContentBrowserPanel(nullptr);
@@ -5588,6 +5802,7 @@ void EditorLifecycle::Finalize() noexcept
     BrowserPanel.ClearMatCapSlots();
     BrowserPanel.ClearContentDropZones();
     ContentBrowserDrawer.SynchronizeWorkspaceTargets(nullptr, nullptr);
+    TeardownUVWorkspace();
     if (FractureWorkspaceHostPtr)
     {
         FractureWorkspaceHostPtr->AttachContentBrowserPanel(nullptr);

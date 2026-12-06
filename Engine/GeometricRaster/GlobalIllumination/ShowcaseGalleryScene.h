@@ -119,6 +119,11 @@ struct ShowcaseWorldSceneBundle
     WorldSceneSpecification                                Scene                   {}; // [-] - Complete world scene specification
     PerspectiveCameraBasis                                 EditorCamera            {}; // [-] - Canonical EditorCamera navigation frame
     std::vector<ShowcaseWorldAssetEntry>                   Objects                 {}; // [-] - Registered gallery & constructed geometry
+    World::SceneWorkspaceToken                             SceneWorkspaceToken     = World::DefaultSceneWorkspaceToken; // [id] - Typed Scene document identity
+    std::vector<World::SceneLayerDescriptor>                SceneLayers             {}; // [-] - Persistent Scene-layer definitions
+    std::vector<World::SceneLayerAssignment>                SceneLayerAssignments   {}; // [-] - Persistent object/group membership
+    World::SceneLayerFilterDescriptor                      SceneLayerFilter        {}; // [-] - Saved Scene-layer filter settings
+    std::vector<World::SceneHierarchyGroupDescriptor>       HierarchyGroups         {}; // [-] - Persistent Outliner groups/folders
     std::vector<ShowcaseAreaLightLink>                     AreaLightBindings       {}; // [-] - Registered LTC polygonal area lights
     std::vector<ShowcasePhotometricLightLink>              PhotometricLightBindings{}; // [-] - Registered IES photometric radiators
     std::vector<ShowcaseHierarchyPoseSnapshot>             HierarchyPoseSnapshots  {}; // [-] - Cached Outliner transforms for fast child propagation
@@ -166,6 +171,11 @@ void RegisterShowcaseGalleryInOutliner(
     OutlinerPanel&            TargetOutliner,
     ShowcaseWorldSceneBundle& InOutBundle,
     bool                      PreserveConstructTemplates = false);
+
+// Captures Scene-layer membership, layer filter settings, row stable IDs, and user-authored Outliner hierarchy into the scene bundle.
+void SynchronizeShowcaseSceneLayerMetadata(
+    const OutlinerPanel&      SourceOutliner,
+    ShowcaseWorldSceneBundle& InOutBundle);
 
 // Synchronizes OutlinerPanel visibility, shadow-caster switches, and transforms back into ShowcaseWorldSceneBundle
 bool SynchronizeShowcaseGalleryFromOutliner(

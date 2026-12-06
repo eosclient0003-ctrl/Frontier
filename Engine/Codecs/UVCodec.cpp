@@ -9,6 +9,8 @@
 
 #include "Engine/Codecs/UVCodec.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace Frontier::Codecs
@@ -32,6 +34,11 @@ SpaceContainerPayload UVEncoder::BuildPayload(
     UdimSpec.insert_or_assign("ReferenceScaleMeters", Model.ReferenceScaleMeters);
     UdimSpec.insert_or_assign("TileCount", static_cast<int64_t>(Model.Tiles.size()));
     Payload.DomainManifest.insert_or_assign(".UDIM", std::move(UdimSpec));
+
+    toml::table ViewportLayout{};
+    ViewportLayout.insert_or_assign("SplitRatioNormalized", static_cast<double>(Model.SplitRatioNormalized));
+    ViewportLayout.insert_or_assign("CentralDockSplitRatioNormalized", static_cast<double>(Model.CentralDockSplitRatioNormalized));
+    Payload.DomainManifest.insert_or_assign(".UVViewportLayout", std::move(ViewportLayout));
 
     if (!Model.Tiles.empty())
     {
@@ -105,6 +112,19 @@ bool UVDecoder::ExtractModel(
     {
         OutModel.GridColumns          = static_cast<uint32_t>((*UdimSpec)["GridColumns"].value_or(int64_t{ 10 }));
         OutModel.ReferenceScaleMeters = (*UdimSpec)["ReferenceScaleMeters"].value_or(1.0);
+    }
+    if (const toml::table* Layout = Payload.DomainManifest[".UVViewportLayout"].as_table())
+    {
+        const double SplitRatio = (*Layout)["SplitRatioNormalized"].value_or(static_cast<double>(OutModel.SplitRatioNormalized));
+        const double DockRatio  = (*Layout)["CentralDockSplitRatioNormalized"].value_or(static_cast<double>(OutModel.CentralDockSplitRatioNormalized));
+        if (std::isfinite(SplitRatio))
+        {
+            OutModel.SplitRatioNormalized = std::clamp(static_cast<float>(SplitRatio), 0.15f, 0.85f);
+        }
+        if (std::isfinite(DockRatio))
+        {
+            OutModel.CentralDockSplitRatioNormalized = std::clamp(static_cast<float>(DockRatio), 0.10f, 0.85f);
+        }
     }
 
     if (const toml::array* TileArray = Payload.DomainManifest[".UVTile"].as_array())

@@ -141,6 +141,10 @@ public:
         const std::filesystem::path& CompiledShaderDirectory);
 
     void TeardownRasterizer() noexcept;
+    [[nodiscard]] bool QueryReady() const noexcept
+    {
+        return DeviceInterchange != nullptr && DualTargetAttachmentFormat != VK_NULL_HANDLE;
+    }
 
     [[nodiscard]] bool UploadPolygonNetwork(
         const GeometrySpace::PolygonNetwork& Network,

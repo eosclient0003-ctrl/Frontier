@@ -28,6 +28,7 @@
 #include <filesystem>
 #include <limits>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace Frontier::GeometricRaster
 {
@@ -715,6 +716,14 @@ bool LoadWorldSceneFromSpaceFile(
     }
 
     OutBundle = {};
+    OutBundle.SceneWorkspaceToken   = WorldDoc.SceneWorkspaceToken.Valid()
+        ? WorldDoc.SceneWorkspaceToken
+        : World::DefaultSceneWorkspaceToken;
+    OutBundle.SceneLayers           = WorldDoc.SceneLayers;
+    OutBundle.SceneLayerAssignments = WorldDoc.SceneLayerAssignments;
+    OutBundle.SceneLayerFilter      = WorldDoc.SceneLayerFilter;
+    OutBundle.SceneLayerFilter.WorkspaceToken = OutBundle.SceneWorkspaceToken;
+    OutBundle.HierarchyGroups       = WorldDoc.HierarchyGroups;
 
     // Start from an explicit zero-phantom atmosphere baseline before decoding the world's .VolumetricSpace & .PhotometrySpace
     for (auto& M : OutBundle.Scene.Atmosphere.Moons)
@@ -798,12 +807,16 @@ bool LoadWorldSceneFromSpaceFile(
     OutBundle.Scene.Portals = WorldDoc.Portals;
 
     // Geometry Placements (.GeometrySpace + .MaterialSpace + .SmoothNormals)
+    uint32_t PlacementOrdinal = 0u;
     for (const Codecs::WorldGeometryPlacementEntry& Placement : WorldDoc.GeometryPlacements)
     {
         auto                    GeomAsset = std::make_unique<ShowcaseGeometryAsset>();
         ShowcaseWorldAssetEntry Entry{};
         Entry.Title                = Placement.PlacementTitle;
-        Entry.StableIdentifier     = Placement.StableIdentifier;
+        Entry.StableIdentifier     = Placement.StableIdentifier.empty()
+            ? ("world-placement-" + std::to_string(PlacementOrdinal))
+            : Placement.StableIdentifier;
+        Entry.ParentStableIdentifier = Placement.ParentStableIdentifier;
         Entry.Subtitle             = Placement.Subtitle;
         Entry.AuthorNotes          = Placement.AuthorNotes;
         Entry.CenterWorld          = Placement.CenterWorld;
@@ -952,6 +965,7 @@ bool LoadWorldSceneFromSpaceFile(
         OutBundle.Scene.ClusterInstances.push_back(Inst);
         OutBundle.DynamicGeometryAssets.push_back(std::move(GeomAsset));
         OutBundle.Objects.push_back(std::move(Entry));
+        ++PlacementOrdinal;
     }
 
     // Area Luminaires (.PhotometrySpace)
@@ -1460,6 +1474,11 @@ void RegisterShowcaseGalleryInOutliner(
     bool                      PreserveConstructTemplates)
 {
     TargetOutliner.ClearAll();
+    InOutBundle.SceneWorkspaceToken = InOutBundle.SceneWorkspaceToken.Valid()
+        ? InOutBundle.SceneWorkspaceToken
+        : World::DefaultSceneWorkspaceToken;
+    InOutBundle.SceneLayerFilter.WorkspaceToken = InOutBundle.SceneWorkspaceToken;
+    TargetOutliner.ConfigureSceneLayerCollection(InOutBundle.SceneLayers, InOutBundle.SceneLayerFilter);
 
     uint32_t BoxTemplateOrd    = 0u;
     uint32_t SphereTemplateOrd = 1u;
@@ -1519,11 +1538,12 @@ void RegisterShowcaseGalleryInOutliner(
     InOutBundle.LightingFolderToken   = {};
     InOutBundle.CeilingSoftboxToken   = {};
 
-    if (!InOutBundle.Objects.empty())
+    if (!InOutBundle.Objects.empty() || !InOutBundle.HierarchyGroups.empty())
     {
         InOutBundle.ShowcaseFolderToken = TargetOutliner.ConstructFolder("Showcase");
         if (OutlinerRecordEntry* Folder = TargetOutliner.AccessEntry(InOutBundle.ShowcaseFolderToken))
         {
+            Folder->StableIdentifier = "frontier:scene:showcase-root";
             Folder->FolderTint  = WorkspaceSurfaceColors::ShowcaseSage;
             Folder->Subtitle    = (InOutBundle.Objects.size() == 1u)
                 ? "Scene · Ground Plane"
@@ -1534,7 +1554,38 @@ void RegisterShowcaseGalleryInOutliner(
     }
 
     std::unordered_map<std::string, OutlinerSlotToken> SlotByStableId {};
-    SlotByStableId.reserve(InOutBundle.Objects.size());
+    SlotByStableId.reserve(InOutBundle.Objects.size() + InOutBundle.HierarchyGroups.size() + 8u);
+    if (InOutBundle.ShowcaseFolderToken.Valid())
+    {
+        SlotByStableId.emplace("frontier:scene:showcase-root", InOutBundle.ShowcaseFolderToken);
+    }
+
+    for (const World::SceneHierarchyGroupDescriptor& Group : InOutBundle.HierarchyGroups)
+    {
+        if (Group.StableIdentifier.empty() ||
+            Group.StableIdentifier == "frontier:scene:showcase-root" ||
+            SlotByStableId.contains(Group.StableIdentifier))
+        {
+            continue;
+        }
+        const OutlinerSlotToken GroupToken = TargetOutliner.ConstructFolder(
+            Group.Title.empty() ? std::string_view("Collection") : std::string_view(Group.Title),
+            InOutBundle.ShowcaseFolderToken);
+        if (OutlinerRecordEntry* Folder = TargetOutliner.AccessEntry(GroupToken))
+        {
+            Folder->StableIdentifier = Group.StableIdentifier;
+            Folder->Subtitle        = Group.Subtitle;
+            Folder->AuthorNotes     = Group.AuthorNotes;
+            Folder->FolderTint      = ColorRgba{
+                static_cast<uint8_t>((Group.TintRgba >> 24u) & 0xFFu),
+                static_cast<uint8_t>((Group.TintRgba >> 16u) & 0xFFu),
+                static_cast<uint8_t>((Group.TintRgba >> 8u) & 0xFFu),
+                static_cast<uint8_t>(Group.TintRgba & 0xFFu),
+            };
+            Folder->Expanded = Group.Expanded;
+        }
+        SlotByStableId.emplace(Group.StableIdentifier, GroupToken);
+    }
 
     for (ShowcaseWorldAssetEntry& Obj : InOutBundle.Objects)
     {
@@ -1542,13 +1593,20 @@ void RegisterShowcaseGalleryInOutliner(
             Obj.SphericalPrimitive ? SphereTemplateOrd : BoxTemplateOrd,
             InOutBundle.ShowcaseFolderToken);
         Obj.SlotToken = Slot;
-        if (!Obj.StableIdentifier.empty() && Slot.Valid())
-        {
-            SlotByStableId.emplace(Obj.StableIdentifier, Slot);
-        }
-
         if (OutlinerRecordEntry* Entry = TargetOutliner.AccessEntry(Slot))
         {
+            if (Obj.StableIdentifier.empty())
+            {
+                Obj.StableIdentifier = Entry->StableIdentifier;
+            }
+            else
+            {
+                Entry->StableIdentifier = Obj.StableIdentifier;
+            }
+            if (Slot.Valid())
+            {
+                SlotByStableId.emplace(Obj.StableIdentifier, Slot);
+            }
             Entry->Category                    = ConstructSlotCategory::GeometryVolume;
             Entry->Title                       = Obj.Title;
             Entry->CategoryLabel               = "Geometry · " + Obj.MaterialTitle;
@@ -1567,6 +1625,21 @@ void RegisterShowcaseGalleryInOutliner(
             Entry->VisibilityEnabled           = true;
             Entry->CastShadows                 = !Obj.GlassShell;
             Entry->BoundClusterInstanceOrdinal = Obj.ClusterInstanceIndex;
+        }
+    }
+
+    for (const World::SceneHierarchyGroupDescriptor& Group : InOutBundle.HierarchyGroups)
+    {
+        if (Group.StableIdentifier.empty() || Group.ParentStableIdentifier.empty())
+        {
+            continue;
+        }
+        const auto ChildIt  = SlotByStableId.find(Group.StableIdentifier);
+        const auto ParentIt = SlotByStableId.find(Group.ParentStableIdentifier);
+        if (ChildIt != SlotByStableId.end() && ParentIt != SlotByStableId.end() &&
+            ChildIt->second.Valid() && ParentIt->second.Valid())
+        {
+            (void)TargetOutliner.AttachToEnclosure(ChildIt->second, ParentIt->second);
         }
     }
 
@@ -1655,9 +1728,22 @@ void RegisterShowcaseGalleryInOutliner(
         }
     }
 
+    // AttachToEnclosure expands target folders for interactive drops. Restore authored expansion after loading the tree.
+    for (const World::SceneHierarchyGroupDescriptor& Group : InOutBundle.HierarchyGroups)
+    {
+        if (const auto It = SlotByStableId.find(Group.StableIdentifier); It != SlotByStableId.end())
+        {
+            if (OutlinerRecordEntry* Folder = TargetOutliner.AccessEntry(It->second))
+            {
+                Folder->Expanded = Group.Expanded;
+            }
+        }
+    }
+
     InOutBundle.CamerasFolderToken = TargetOutliner.ConstructFolder("Cameras");
     if (OutlinerRecordEntry* Folder = TargetOutliner.AccessEntry(InOutBundle.CamerasFolderToken))
     {
+        Folder->StableIdentifier = "frontier:scene:cameras";
         Folder->FolderTint  = ColorRgba{ 126, 178, 224, 255 };
         Folder->Subtitle    = "Editor & scene cameras";
         Folder->AuthorNotes = "Permanent Editor Camera synchronized 1:1 with Frontier viewport.";
@@ -1667,6 +1753,7 @@ void RegisterShowcaseGalleryInOutliner(
     InOutBundle.EditorCameraToken = TargetOutliner.ConstructFromTemplate(CameraTemplateOrd, InOutBundle.CamerasFolderToken);
     if (OutlinerRecordEntry* CamEntry = TargetOutliner.AccessEntry(InOutBundle.EditorCameraToken))
     {
+        CamEntry->StableIdentifier  = "frontier:scene:editor-camera";
         CamEntry->Category          = ConstructSlotCategory::OpticsCamera;
         CamEntry->Title             = "Editor Camera";
         CamEntry->CategoryLabel     = "Scene / Cameras";
@@ -1710,6 +1797,7 @@ void RegisterShowcaseGalleryInOutliner(
         InOutBundle.WorldFolderToken = TargetOutliner.ConstructFolder("World");
         if (OutlinerRecordEntry* Folder = TargetOutliner.AccessEntry(InOutBundle.WorldFolderToken))
         {
+            Folder->StableIdentifier = "frontier:scene:world";
             Folder->FolderTint  = WorkspaceSurfaceColors::ShowcaseWarmGold;
             Folder->Subtitle    = "Active world environment";
             Folder->DomainTag   = "env:folder";
@@ -1722,6 +1810,7 @@ void RegisterShowcaseGalleryInOutliner(
     {
         OutlinerRecordEntry AtmoRecord{};
         AtmoRecord.EnclosingToken     = InOutBundle.WorldFolderToken;
+        AtmoRecord.StableIdentifier  = "frontier:scene:world:atmosphere";
         AtmoRecord.Category           = ConstructSlotCategory::LayerGroup;
         AtmoRecord.Title              = "Atmosphere";
         AtmoRecord.CategoryLabel      = "World / Atmosphere";
@@ -1740,6 +1829,7 @@ void RegisterShowcaseGalleryInOutliner(
         InOutBundle.SunEmitterToken = TargetOutliner.ConstructFromTemplate(LightTemplateOrd, InOutBundle.WorldFolderToken);
         if (OutlinerRecordEntry* SunEntry = TargetOutliner.AccessEntry(InOutBundle.SunEmitterToken))
         {
+            SunEntry->StableIdentifier  = "frontier:scene:world:sun";
             SunEntry->Category          = ConstructSlotCategory::PointLuminaire;
             SunEntry->Title             = "Sun";
             SunEntry->CategoryLabel     = "World / Solar Light";
@@ -1767,6 +1857,7 @@ void RegisterShowcaseGalleryInOutliner(
         }
         if (OutlinerRecordEntry* MoonEntry = TargetOutliner.AccessEntry(MoonTok))
         {
+            MoonEntry->StableIdentifier  = "frontier:scene:world:moon-" + std::to_string(SlotIdx);
             MoonEntry->Category          = ConstructSlotCategory::LayerGroup;
             MoonEntry->Title             = (SlotIdx == 0u) ? "Moon" : ("Moon " + std::to_string(SlotIdx + 1u));
             MoonEntry->CategoryLabel     = "World / Lunar Disc";
@@ -1783,6 +1874,7 @@ void RegisterShowcaseGalleryInOutliner(
         InOutBundle.StarfieldToken = TargetOutliner.ConstructFromTemplate(LightTemplateOrd, InOutBundle.WorldFolderToken);
         if (OutlinerRecordEntry* StarsEntry = TargetOutliner.AccessEntry(InOutBundle.StarfieldToken))
         {
+            StarsEntry->StableIdentifier  = "frontier:scene:world:stars";
             StarsEntry->Category          = ConstructSlotCategory::LayerGroup;
             StarsEntry->Title             = "Stars";
             StarsEntry->CategoryLabel     = "World / Starfield";
@@ -1799,6 +1891,7 @@ void RegisterShowcaseGalleryInOutliner(
         InOutBundle.VolumetricCloudsToken = TargetOutliner.ConstructFromTemplate(LightTemplateOrd, InOutBundle.WorldFolderToken);
         if (OutlinerRecordEntry* CloudsEntry = TargetOutliner.AccessEntry(InOutBundle.VolumetricCloudsToken))
         {
+            CloudsEntry->StableIdentifier  = "frontier:scene:world:clouds";
             CloudsEntry->Category          = ConstructSlotCategory::LayerGroup;
             CloudsEntry->Title             = "Volumetric Clouds";
             CloudsEntry->CategoryLabel     = "World / Volumetric Clouds";
@@ -1815,6 +1908,7 @@ void RegisterShowcaseGalleryInOutliner(
         InOutBundle.LocalCloudToken = TargetOutliner.ConstructFromTemplate(LightTemplateOrd, InOutBundle.WorldFolderToken);
         if (OutlinerRecordEntry* LocalEntry = TargetOutliner.AccessEntry(InOutBundle.LocalCloudToken))
         {
+            LocalEntry->StableIdentifier  = "frontier:scene:world:local-cloud";
             LocalEntry->Category          = ConstructSlotCategory::LayerGroup;
             LocalEntry->Title             = "Local Cloud";
             LocalEntry->CategoryLabel     = "World / Local Cloud Volume";
@@ -1863,6 +1957,7 @@ void RegisterShowcaseGalleryInOutliner(
         InOutBundle.LightingFolderToken = TargetOutliner.ConstructFolder("Lights");
         if (OutlinerRecordEntry* Folder = TargetOutliner.AccessEntry(InOutBundle.LightingFolderToken))
         {
+            Folder->StableIdentifier = "frontier:scene:lighting";
             Folder->FolderTint  = ColorRgba{ 226, 152, 128, 255 };
             Folder->Subtitle    = "Analytic LTC & IES luminaires";
             Folder->AuthorNotes = "Clipped-horizon polygonal quad lights & measured photometric IES radiators.";
@@ -1882,6 +1977,7 @@ void RegisterShowcaseGalleryInOutliner(
             }
             if (OutlinerRecordEntry* LightEntry = TargetOutliner.AccessEntry(LightSlot))
             {
+                LightEntry->StableIdentifier  = "frontier:scene:lighting:area-" + std::to_string(LightIdx);
                 LightEntry->Category          = ConstructSlotCategory::PointLuminaire;
                 LightEntry->Title             = (LightIdx == 0u && InOutBundle.Scene.AreaLights.size() == 1u)
                     ? "Ceiling Softbox"
@@ -1930,6 +2026,7 @@ void RegisterShowcaseGalleryInOutliner(
                     InOutBundle.LightingFolderToken);
             if (OutlinerRecordEntry* RadEntry = TargetOutliner.AccessEntry(RadSlot))
             {
+                RadEntry->StableIdentifier  = "frontier:scene:lighting:photometric-" + std::to_string(RadIdx);
                 RadEntry->Category          = ConstructSlotCategory::PointLuminaire;
                 RadEntry->Title             = "Photometric Luminaire " + std::to_string(RadIdx + 1u);
                 RadEntry->CategoryLabel     = "Lighting / Photometric IES";
@@ -1961,6 +2058,45 @@ void RegisterShowcaseGalleryInOutliner(
                     FindCoupledLuminaireDiffuserEntry(Radiator.PositionWorld),
                     false,
                 });
+            }
+        }
+    }
+
+    InOutBundle.SceneLayers.assign(
+        TargetOutliner.InspectSceneLayers().begin(),
+        TargetOutliner.InspectSceneLayers().end());
+    InOutBundle.SceneLayerFilter = TargetOutliner.InspectSceneLayerFilter();
+    for (const OutlinerRecordEntry& Rec : TargetOutliner.QueryEntries())
+    {
+        if (Rec.StableIdentifier.empty())
+        {
+            continue;
+        }
+        const auto Assignment = std::find_if(
+            InOutBundle.SceneLayerAssignments.begin(),
+            InOutBundle.SceneLayerAssignments.end(),
+            [&](const World::SceneLayerAssignment& Candidate)
+            {
+                return Candidate.WorkspaceToken == InOutBundle.SceneLayerFilter.WorkspaceToken &&
+                       Candidate.StableIdentifier == Rec.StableIdentifier;
+            });
+        if (Assignment == InOutBundle.SceneLayerAssignments.end())
+        {
+            continue;
+        }
+        const bool LayerExists = std::any_of(
+            InOutBundle.SceneLayers.begin(),
+            InOutBundle.SceneLayers.end(),
+            [&](const World::SceneLayerDescriptor& Layer)
+            {
+                return Layer.Token == Assignment->LayerToken &&
+                       Layer.WorkspaceToken == Assignment->WorkspaceToken;
+            });
+        if (LayerExists)
+        {
+            if (OutlinerRecordEntry* Mutable = TargetOutliner.AccessEntry(Rec.Token))
+            {
+                Mutable->SceneLayerMembershipToken = Assignment->LayerToken;
             }
         }
     }
@@ -2009,6 +2145,102 @@ void RegisterShowcaseGalleryInOutliner(
     else if (!InOutBundle.Objects.empty() && InOutBundle.Objects[0u].SlotToken.Valid())
     {
         TargetOutliner.SelectSingle(InOutBundle.Objects[0u].SlotToken);
+    }
+}
+
+void SynchronizeShowcaseSceneLayerMetadata(
+    const OutlinerPanel&      SourceOutliner,
+    ShowcaseWorldSceneBundle& InOutBundle)
+{
+    const World::SceneLayerFilterDescriptor& Filter = SourceOutliner.InspectSceneLayerFilter();
+    InOutBundle.SceneWorkspaceToken = Filter.WorkspaceToken.Valid()
+        ? Filter.WorkspaceToken
+        : World::DefaultSceneWorkspaceToken;
+    InOutBundle.SceneLayers.assign(
+        SourceOutliner.InspectSceneLayers().begin(),
+        SourceOutliner.InspectSceneLayers().end());
+    InOutBundle.SceneLayerFilter = Filter;
+    InOutBundle.SceneLayerFilter.WorkspaceToken = InOutBundle.SceneWorkspaceToken;
+
+    InOutBundle.SceneLayerAssignments.clear();
+    std::unordered_set<std::string> AssignedStableIdentifiers{};
+    for (const OutlinerRecordEntry& Entry : SourceOutliner.QueryEntries())
+    {
+        if (!Entry.SceneLayerMembershipToken.Valid() || Entry.StableIdentifier.empty())
+        {
+            continue;
+        }
+        const bool LayerExists = std::any_of(
+            InOutBundle.SceneLayers.begin(),
+            InOutBundle.SceneLayers.end(),
+            [&](const World::SceneLayerDescriptor& Layer)
+            {
+                return Layer.Token == Entry.SceneLayerMembershipToken &&
+                       Layer.WorkspaceToken == InOutBundle.SceneWorkspaceToken;
+            });
+        if (!LayerExists || !AssignedStableIdentifiers.emplace(Entry.StableIdentifier).second)
+        {
+            continue;
+        }
+        InOutBundle.SceneLayerAssignments.push_back({
+            InOutBundle.SceneWorkspaceToken,
+            Entry.StableIdentifier,
+            Entry.SceneLayerMembershipToken,
+        });
+    }
+
+    for (ShowcaseWorldAssetEntry& Object : InOutBundle.Objects)
+    {
+        const OutlinerRecordEntry* Entry = SourceOutliner.FindEntry(Object.SlotToken);
+        if (Entry == nullptr)
+        {
+            continue;
+        }
+        if (!Entry->StableIdentifier.empty())
+        {
+            Object.StableIdentifier = Entry->StableIdentifier;
+        }
+        if (const OutlinerRecordEntry* Parent = SourceOutliner.FindEntry(Entry->EnclosingToken);
+            Parent != nullptr && !Parent->StableIdentifier.empty())
+        {
+            Object.ParentStableIdentifier = Parent->StableIdentifier;
+        }
+        else
+        {
+            Object.ParentStableIdentifier.clear();
+        }
+    }
+
+    InOutBundle.HierarchyGroups.clear();
+    std::unordered_set<std::string> AuthoredGroupIdentifiers{};
+    for (const OutlinerRecordEntry& Entry : SourceOutliner.QueryEntries())
+    {
+        if (Entry.Category != ConstructSlotCategory::Folder || Entry.StableIdentifier.empty() ||
+            Entry.StableIdentifier == "frontier:scene:showcase-root" ||
+            Entry.StableIdentifier == "frontier:scene:cameras" ||
+            Entry.StableIdentifier == "frontier:scene:world" ||
+            Entry.StableIdentifier == "frontier:scene:lighting" ||
+            !AuthoredGroupIdentifiers.emplace(Entry.StableIdentifier).second)
+        {
+            continue;
+        }
+
+        World::SceneHierarchyGroupDescriptor Group{};
+        Group.StableIdentifier = Entry.StableIdentifier;
+        Group.Title            = Entry.Title;
+        Group.Subtitle         = Entry.Subtitle;
+        Group.AuthorNotes      = Entry.AuthorNotes;
+        Group.TintRgba         = (static_cast<uint32_t>(Entry.FolderTint.Red) << 24u) |
+                                 (static_cast<uint32_t>(Entry.FolderTint.Green) << 16u) |
+                                 (static_cast<uint32_t>(Entry.FolderTint.Blue) << 8u) |
+                                 static_cast<uint32_t>(Entry.FolderTint.Alpha);
+        Group.Expanded = Entry.Expanded;
+        if (const OutlinerRecordEntry* Parent = SourceOutliner.FindEntry(Entry.EnclosingToken);
+            Parent != nullptr && !Parent->StableIdentifier.empty())
+        {
+            Group.ParentStableIdentifier = Parent->StableIdentifier;
+        }
+        InOutBundle.HierarchyGroups.push_back(std::move(Group));
     }
 }
 
@@ -2917,6 +3149,7 @@ bool SynchronizeShowcaseGallerySceneLive(
 
                 if (OutlinerRecordEntry* MutEntry = InOutOutliner.AccessEntry(Entry.Token))
                 {
+                    MutEntry->StableIdentifier = "constructed-" + std::to_string(Entry.Token.Identifier);
                     MutEntry->BoundClusterInstanceOrdinal = InstanceIdx;
                 }
 

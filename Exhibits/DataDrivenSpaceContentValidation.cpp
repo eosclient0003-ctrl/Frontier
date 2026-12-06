@@ -134,16 +134,63 @@ int main()
         WorldIn.SolarPhotometryPath       = "Content/Photometry/Solar/ClearMorningSun.PhotometrySpace";
         WorldIn.EnvironmentVolumetricPath = "Content/Environment/Skies/ClearSkyDaylight.VolumetricSpace";
         WorldIn.RenderSettingsPath        = "Content/Rendering/DefaultEditorViewport.RenderSpace";
+        WorldIn.SceneWorkspaceToken       = World::SceneWorkspaceToken{ 2468u };
+        World::SceneLayerDescriptor SceneLayer{};
+        SceneLayer.Token          = World::SceneLayerToken{ 1357u };
+        SceneLayer.WorkspaceToken = WorldIn.SceneWorkspaceToken;
+        SceneLayer.Title          = "Vehicle Assets";
+        SceneLayer.TintRgba       = 0x67A3D5FFu;
+        WorldIn.SceneLayers.push_back(SceneLayer);
+        WorldIn.SceneLayerFilter.WorkspaceToken    = WorldIn.SceneWorkspaceToken;
+        WorldIn.SceneLayerFilter.ActiveLayerToken = SceneLayer.Token;
+        WorldIn.SceneLayerFilter.EnabledLayerTokens = { SceneLayer.Token };
+        WorldIn.SceneLayerFilter.FilterMode = World::SceneLayerFilterMode::EnabledLayers;
+        WorldIn.SceneLayerAssignments.push_back({
+            WorldIn.SceneWorkspaceToken,
+            "placement:control-vehicle",
+            SceneLayer.Token,
+        });
+        World::SceneHierarchyGroupDescriptor VehicleGroup{};
+        VehicleGroup.StableIdentifier       = "group:vehicles";
+        VehicleGroup.ParentStableIdentifier = "frontier:scene:showcase-root";
+        VehicleGroup.Title                  = "Vehicles";
+        VehicleGroup.Subtitle               = "Vehicle collection";
+        VehicleGroup.AuthorNotes            = "Authored hierarchy group";
+        VehicleGroup.TintRgba               = 0xD09C73FFu;
+        VehicleGroup.Expanded               = false;
+        WorldIn.HierarchyGroups.push_back(VehicleGroup);
         Codecs::WorldGeometryPlacementEntry VehiclePlacement{};
-        VehiclePlacement.PlacementTitle    = "ControlVehicle";
-        VehiclePlacement.GeometrySpacePath = "Content/Geometry/Vehicles/ControlVehicle.GeometrySpace";
+        VehiclePlacement.PlacementTitle         = "ControlVehicle";
+        VehiclePlacement.StableIdentifier       = "placement:control-vehicle";
+        VehiclePlacement.ParentStableIdentifier = VehicleGroup.StableIdentifier;
+        VehiclePlacement.GeometrySpacePath      = "Content/Geometry/Vehicles/ControlVehicle.GeometrySpace";
         WorldIn.GeometryPlacements.push_back(VehiclePlacement);
 
         Codecs::WorldSpaceDocumentModel WorldOut{};
         Bytes.clear();
         if (!Require(Codecs::WorldSpaceEncoder::EncodeToBytes(WorldIn, Bytes, Diag), "WorldSpace encode", Diag) ||
             !Require(Codecs::WorldSpaceDecoder::DecodeFromBytes(Bytes, WorldOut, Diag), "WorldSpace decode", Diag) ||
-            !Require(WorldOut.GeometryPlacements.size() == 1u && WorldOut.GeometryPlacements[0u].PlacementTitle == "ControlVehicle", "WorldSpace ControlVehicle placement"))
+            !Require(WorldOut.GeometryPlacements.size() == 1u && WorldOut.GeometryPlacements[0u].PlacementTitle == "ControlVehicle", "WorldSpace ControlVehicle placement") ||
+            !Require(WorldOut.SceneWorkspaceToken == WorldIn.SceneWorkspaceToken, "WorldSpace Scene workspace identity round-trip") ||
+            !Require(WorldOut.SceneLayers.size() == 1u && WorldOut.SceneLayers[0u].Token == SceneLayer.Token &&
+                         WorldOut.SceneLayers[0u].Title == "Vehicle Assets" && WorldOut.SceneLayers[0u].TintRgba == SceneLayer.TintRgba,
+                     "WorldSpace Scene layer definition round-trip") ||
+            !Require(WorldOut.SceneLayerFilter.FilterMode == World::SceneLayerFilterMode::EnabledLayers &&
+                         WorldOut.SceneLayerFilter.ActiveLayerToken == SceneLayer.Token &&
+                         WorldOut.SceneLayerFilter.EnabledLayerTokens.size() == 1u,
+                     "WorldSpace Scene layer filter round-trip") ||
+            !Require(WorldOut.SceneLayerAssignments.size() == 1u &&
+                         WorldOut.SceneLayerAssignments[0u].StableIdentifier == "placement:control-vehicle" &&
+                         WorldOut.SceneLayerAssignments[0u].LayerToken == SceneLayer.Token,
+                     "WorldSpace Scene layer assignment round-trip") ||
+            !Require(WorldOut.HierarchyGroups.size() == 1u &&
+                         WorldOut.HierarchyGroups[0u].StableIdentifier == VehicleGroup.StableIdentifier &&
+                         WorldOut.HierarchyGroups[0u].ParentStableIdentifier == VehicleGroup.ParentStableIdentifier &&
+                         !WorldOut.HierarchyGroups[0u].Expanded,
+                     "WorldSpace hierarchy group round-trip") ||
+            !Require(WorldOut.GeometryPlacements[0u].StableIdentifier == VehiclePlacement.StableIdentifier &&
+                         WorldOut.GeometryPlacements[0u].ParentStableIdentifier == VehicleGroup.StableIdentifier,
+                     "WorldSpace placement stable ID and parent round-trip"))
         {
             return 1;
         }

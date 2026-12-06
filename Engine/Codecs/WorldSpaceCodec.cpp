@@ -10,6 +10,7 @@
 #include "Engine/Codecs/WorldSpaceCodec.h"
 #include "Engine/Constants/MathConstants.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace Frontier::Codecs
@@ -31,6 +32,14 @@ void UnpackWorldVec3(const toml::node_view<const toml::node>& Node, float& OutX,
         OutY = static_cast<float>((*Arr)[1u].value_or(static_cast<double>(OutY)));
         OutZ = static_cast<float>((*Arr)[2u].value_or(static_cast<double>(OutZ)));
     }
+}
+
+[[nodiscard]] uint64_t ReadPositiveIdentifier(
+    const toml::node_view<const toml::node>& Node,
+    uint64_t                                Fallback = 0u) noexcept
+{
+    const auto Value = Node.value<int64_t>();
+    return (Value.has_value() && *Value > 0) ? static_cast<uint64_t>(*Value) : Fallback;
 }
 
 struct PackedWorldPlacementBinaryRow
@@ -98,6 +107,90 @@ SpaceContainerPayload WorldSpaceEncoder::BuildPayload(
             MatArr.push_back(MatPath);
         }
         Payload.DomainManifest.insert_or_assign("MaterialPalette", std::move(MatArr));
+    }
+
+    {
+        const World::SceneWorkspaceToken WorkspaceToken = Model.SceneWorkspaceToken.Valid()
+            ? Model.SceneWorkspaceToken
+            : World::DefaultSceneWorkspaceToken;
+        toml::table FilterTbl{};
+        FilterTbl.insert_or_assign("WorkspaceIdentifier", static_cast<int64_t>(WorkspaceToken.Identifier));
+        FilterTbl.insert_or_assign("ActiveLayerIdentifier", static_cast<int64_t>(Model.SceneLayerFilter.ActiveLayerToken.Identifier));
+        FilterTbl.insert_or_assign("FilterMode", static_cast<int64_t>(Model.SceneLayerFilter.FilterMode));
+        toml::array EnabledLayerArr{};
+        for (const World::SceneLayerToken Token : Model.SceneLayerFilter.EnabledLayerTokens)
+        {
+            if (Token.Valid())
+            {
+                EnabledLayerArr.push_back(static_cast<int64_t>(Token.Identifier));
+            }
+        }
+        FilterTbl.insert_or_assign("EnabledLayerIdentifiers", std::move(EnabledLayerArr));
+        Payload.DomainManifest.insert_or_assign(".SceneLayerFilter", std::move(FilterTbl));
+
+        if (!Model.SceneLayers.empty())
+        {
+            toml::array LayerArr{};
+            for (const World::SceneLayerDescriptor& Layer : Model.SceneLayers)
+            {
+                if (!Layer.Token.Valid())
+                {
+                    continue;
+                }
+                toml::table LayerTbl{};
+                LayerTbl.insert_or_assign("Identifier", static_cast<int64_t>(Layer.Token.Identifier));
+                LayerTbl.insert_or_assign("WorkspaceIdentifier", static_cast<int64_t>(
+                    Layer.WorkspaceToken.Valid() ? Layer.WorkspaceToken.Identifier : WorkspaceToken.Identifier));
+                LayerTbl.insert_or_assign("Title", Layer.Title);
+                LayerTbl.insert_or_assign("TintRgba", static_cast<int64_t>(Layer.TintRgba));
+                LayerArr.push_back(std::move(LayerTbl));
+            }
+            Payload.DomainManifest.insert_or_assign(".SceneLayerDefinitions", std::move(LayerArr));
+        }
+
+        if (!Model.SceneLayerAssignments.empty())
+        {
+            toml::array AssignmentArr{};
+            for (const World::SceneLayerAssignment& Assignment : Model.SceneLayerAssignments)
+            {
+                if (!Assignment.LayerToken.Valid() || Assignment.StableIdentifier.empty())
+                {
+                    continue;
+                }
+                toml::table AssignmentTbl{};
+                AssignmentTbl.insert_or_assign("WorkspaceIdentifier", static_cast<int64_t>(
+                    Assignment.WorkspaceToken.Valid() ? Assignment.WorkspaceToken.Identifier : WorkspaceToken.Identifier));
+                AssignmentTbl.insert_or_assign("StableIdentifier", Assignment.StableIdentifier);
+                AssignmentTbl.insert_or_assign("LayerIdentifier", static_cast<int64_t>(Assignment.LayerToken.Identifier));
+                AssignmentArr.push_back(std::move(AssignmentTbl));
+            }
+            Payload.DomainManifest.insert_or_assign(".SceneLayerAssignments", std::move(AssignmentArr));
+        }
+    }
+
+    if (!Model.HierarchyGroups.empty())
+    {
+        toml::array GroupArr{};
+        for (const World::SceneHierarchyGroupDescriptor& Group : Model.HierarchyGroups)
+        {
+            if (Group.StableIdentifier.empty())
+            {
+                continue;
+            }
+            toml::table GroupTbl{};
+            GroupTbl.insert_or_assign("StableIdentifier", Group.StableIdentifier);
+            if (!Group.ParentStableIdentifier.empty())
+            {
+                GroupTbl.insert_or_assign("ParentStableIdentifier", Group.ParentStableIdentifier);
+            }
+            GroupTbl.insert_or_assign("Title", Group.Title);
+            GroupTbl.insert_or_assign("Subtitle", Group.Subtitle);
+            GroupTbl.insert_or_assign("AuthorNotes", Group.AuthorNotes);
+            GroupTbl.insert_or_assign("TintRgba", static_cast<int64_t>(Group.TintRgba));
+            GroupTbl.insert_or_assign("Expanded", Group.Expanded);
+            GroupArr.push_back(std::move(GroupTbl));
+        }
+        Payload.DomainManifest.insert_or_assign(".WorldHierarchyGroups", std::move(GroupArr));
     }
 
     if (!Model.CameraPresets.empty())
@@ -358,6 +451,153 @@ bool WorldSpaceDecoder::ExtractModel(
             if (const auto S = Elem.value<std::string>(); S.has_value())
             {
                 OutModel.MaterialPalettePaths.push_back(*S);
+            }
+        }
+    }
+
+    if (const auto* FilterTbl = Payload.DomainManifest[".SceneLayerFilter"].as_table())
+    {
+        const uint64_t WorkspaceIdentifier = ReadPositiveIdentifier((*FilterTbl)["WorkspaceIdentifier"],
+            World::DefaultSceneWorkspaceToken.Identifier);
+        OutModel.SceneWorkspaceToken = World::SceneWorkspaceToken{ WorkspaceIdentifier };
+        OutModel.SceneLayerFilter.WorkspaceToken = OutModel.SceneWorkspaceToken;
+        OutModel.SceneLayerFilter.ActiveLayerToken = World::SceneLayerToken{
+            ReadPositiveIdentifier((*FilterTbl)["ActiveLayerIdentifier"])};
+        const int64_t FilterMode = (*FilterTbl)["FilterMode"].value_or(int64_t{ 0 });
+        if (FilterMode >= static_cast<int64_t>(World::SceneLayerFilterMode::AllLayers) &&
+            FilterMode <= static_cast<int64_t>(World::SceneLayerFilterMode::EnabledLayers))
+        {
+            OutModel.SceneLayerFilter.FilterMode = static_cast<World::SceneLayerFilterMode>(FilterMode);
+        }
+        if (const auto* EnabledArr = (*FilterTbl)["EnabledLayerIdentifiers"].as_array())
+        {
+            for (const toml::node& Elem : *EnabledArr)
+            {
+                const auto Identifier = Elem.value<int64_t>();
+                if (Identifier.has_value() && *Identifier > 0)
+                {
+                    const World::SceneLayerToken Token{ static_cast<uint64_t>(*Identifier) };
+                    if (std::find(
+                            OutModel.SceneLayerFilter.EnabledLayerTokens.begin(),
+                            OutModel.SceneLayerFilter.EnabledLayerTokens.end(),
+                            Token) == OutModel.SceneLayerFilter.EnabledLayerTokens.end())
+                    {
+                        OutModel.SceneLayerFilter.EnabledLayerTokens.push_back(Token);
+                    }
+                }
+            }
+        }
+    }
+    else
+    {
+        OutModel.SceneLayerFilter.WorkspaceToken = OutModel.SceneWorkspaceToken;
+    }
+
+    if (const auto* LayerArr = Payload.DomainManifest[".SceneLayerDefinitions"].as_array())
+    {
+        for (const toml::node& Elem : *LayerArr)
+        {
+            const auto* Tbl = Elem.as_table();
+            if (Tbl == nullptr)
+            {
+                continue;
+            }
+            const uint64_t Identifier = ReadPositiveIdentifier((*Tbl)["Identifier"]);
+            if (Identifier == 0u)
+            {
+                continue;
+            }
+            World::SceneLayerDescriptor Layer{};
+            Layer.Token = World::SceneLayerToken{ Identifier };
+            Layer.WorkspaceToken = World::SceneWorkspaceToken{
+                ReadPositiveIdentifier((*Tbl)["WorkspaceIdentifier"], OutModel.SceneWorkspaceToken.Identifier)};
+            Layer.Title = (*Tbl)["Title"].value_or(std::string{});
+            const int64_t Tint = (*Tbl)["TintRgba"].value_or(static_cast<int64_t>(Layer.TintRgba));
+            if (Tint >= 0 && static_cast<uint64_t>(Tint) <= UINT32_MAX)
+            {
+                Layer.TintRgba = static_cast<uint32_t>(Tint);
+            }
+            const bool DuplicateIdentifier = std::any_of(
+                OutModel.SceneLayers.begin(), OutModel.SceneLayers.end(), [&](const World::SceneLayerDescriptor& Existing)
+                {
+                    return Existing.Token == Layer.Token && Existing.WorkspaceToken == Layer.WorkspaceToken;
+                });
+            if (!DuplicateIdentifier)
+            {
+                OutModel.SceneLayers.push_back(std::move(Layer));
+            }
+        }
+    }
+
+    if (const auto* AssignmentArr = Payload.DomainManifest[".SceneLayerAssignments"].as_array())
+    {
+        for (const toml::node& Elem : *AssignmentArr)
+        {
+            const auto* Tbl = Elem.as_table();
+            if (Tbl == nullptr)
+            {
+                continue;
+            }
+            World::SceneLayerAssignment Assignment{};
+            Assignment.WorkspaceToken = World::SceneWorkspaceToken{
+                ReadPositiveIdentifier((*Tbl)["WorkspaceIdentifier"], OutModel.SceneWorkspaceToken.Identifier)};
+            Assignment.StableIdentifier = (*Tbl)["StableIdentifier"].value_or(std::string{});
+            Assignment.LayerToken = World::SceneLayerToken{ ReadPositiveIdentifier((*Tbl)["LayerIdentifier"]) };
+            if (Assignment.StableIdentifier.empty() || !Assignment.LayerToken.Valid())
+            {
+                continue;
+            }
+            const bool KnownLayer = std::any_of(
+                OutModel.SceneLayers.begin(), OutModel.SceneLayers.end(), [&](const World::SceneLayerDescriptor& Layer)
+                {
+                    return Layer.Token == Assignment.LayerToken && Layer.WorkspaceToken == Assignment.WorkspaceToken;
+                });
+            if (!KnownLayer)
+            {
+                continue;
+            }
+            const auto Existing = std::find_if(
+                OutModel.SceneLayerAssignments.begin(), OutModel.SceneLayerAssignments.end(),
+                [&](const World::SceneLayerAssignment& Candidate)
+                {
+                    return Candidate.WorkspaceToken == Assignment.WorkspaceToken &&
+                           Candidate.StableIdentifier == Assignment.StableIdentifier;
+                });
+            if (Existing == OutModel.SceneLayerAssignments.end())
+            {
+                OutModel.SceneLayerAssignments.push_back(std::move(Assignment));
+            }
+        }
+    }
+
+    if (const auto* GroupArr = Payload.DomainManifest[".WorldHierarchyGroups"].as_array())
+    {
+        for (const toml::node& Elem : *GroupArr)
+        {
+            const auto* Tbl = Elem.as_table();
+            if (Tbl == nullptr)
+            {
+                continue;
+            }
+            World::SceneHierarchyGroupDescriptor Group{};
+            Group.StableIdentifier       = (*Tbl)["StableIdentifier"].value_or(std::string{});
+            Group.ParentStableIdentifier = (*Tbl)["ParentStableIdentifier"].value_or(std::string{});
+            Group.Title                  = (*Tbl)["Title"].value_or(std::string{});
+            Group.Subtitle               = (*Tbl)["Subtitle"].value_or(std::string{});
+            Group.AuthorNotes            = (*Tbl)["AuthorNotes"].value_or(std::string{});
+            const int64_t Tint = (*Tbl)["TintRgba"].value_or(static_cast<int64_t>(Group.TintRgba));
+            if (Tint >= 0 && static_cast<uint64_t>(Tint) <= UINT32_MAX)
+            {
+                Group.TintRgba = static_cast<uint32_t>(Tint);
+            }
+            Group.Expanded = (*Tbl)["Expanded"].value_or(true);
+            if (!Group.StableIdentifier.empty() && std::none_of(
+                    OutModel.HierarchyGroups.begin(), OutModel.HierarchyGroups.end(), [&](const World::SceneHierarchyGroupDescriptor& Existing)
+                    {
+                        return Existing.StableIdentifier == Group.StableIdentifier;
+                    }))
+            {
+                OutModel.HierarchyGroups.push_back(std::move(Group));
             }
         }
     }

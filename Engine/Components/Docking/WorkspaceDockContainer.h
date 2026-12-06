@@ -8,6 +8,8 @@
 #include "Engine/Components/Docking/WorkspaceTabStrip.h"
 #include "Engine/Windowing/PlatformWindow.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -103,11 +105,12 @@ using PaneContentPresenter = std::function<void()>;
 
 struct WorkspaceDockPaneDescriptor
 {
-    std::string_view       PaneTitle        = "Pane";
-    DockPlacementDirection InitialDirection = DockPlacementDirection::CenterTabGroup;
-    float                  InitialSplitRatio = 0.22f;
-    PaneDirectiveMask      Directives       = PaneDirectiveMask::StandardPaneDirectives;
-    PaneContentPresenter   ContentPresenter = {};
+    std::string_view             PaneTitle        = "Pane";
+    DockPlacementDirection       InitialDirection = DockPlacementDirection::CenterTabGroup;
+    float                        InitialSplitRatio = 0.22f;
+    PaneDirectiveMask            Directives       = PaneDirectiveMask::StandardPaneDirectives;
+    PaneContentPresenter         ContentPresenter = {};
+    std::function<void(float)>   SplitRatioChanged = {};
 };
 
 struct WorkspaceDockPaneReading
@@ -144,6 +147,7 @@ struct ImGuiPanePresentationEntry
     float                  SplitRatio       = 0.22f;
     PaneDirectiveMask      Directives       = PaneDirectiveMask::StandardPaneDirectives;
     PaneContentPresenter   ContentPresenter{};
+    std::function<void(float)> SplitRatioChanged{};
     bool                  *VisibilityToggle = nullptr;
 };
 
@@ -276,6 +280,7 @@ public:
         Entry.SplitRatio       = Descriptor.InitialSplitRatio;
         Entry.Directives       = Descriptor.Directives;
         Entry.ContentPresenter = Descriptor.ContentPresenter;
+        Entry.SplitRatioChanged = Descriptor.SplitRatioChanged;
         Entry.VisibilityActive = QueryPaneDirectiveEnabled(
             Descriptor.Directives, PaneDirectiveMask::EnableInitialVisibility);
 
@@ -409,6 +414,10 @@ public:
     {
         if (PaneEntry *Pane = LocatePaneMutable(PaneToken))
         {
+            if (Pane->VisibilityActive == EnableVisible)
+            {
+                return;
+            }
             Pane->VisibilityActive = EnableVisible;
             if (Pane->AssignedWindow.SlotIndex < HostWindows.size() && HostWindows[Pane->AssignedWindow.SlotIndex])
             {
@@ -416,6 +425,21 @@ public:
                 if (!EnableVisible)
                     RetireDetachedWindowIfEmpty(Pane->AssignedWindow);
             }
+        }
+    }
+
+    void ConfigurePaneSplitRatio(WorkspaceDockPaneToken PaneToken, float SplitRatio) noexcept
+    {
+        PaneEntry *Pane = LocatePaneMutable(PaneToken);
+        if (Pane == nullptr || Pane->Placement != DockPlacementDirection::CenterSplitRight || !std::isfinite(SplitRatio))
+        {
+            return;
+        }
+
+        const float ClampedRatio = std::clamp(SplitRatio, 0.10f, 0.85f);
+        if (std::abs(Pane->SplitRatio - ClampedRatio) > 1.0e-3f)
+        {
+            Pane->SplitRatio = ClampedRatio;
         }
     }
 
@@ -447,6 +471,22 @@ public:
                 PresentationEntry.SplitRatio       = Pane.SplitRatio;
                 PresentationEntry.Directives       = Pane.Directives;
                 PresentationEntry.ContentPresenter = Pane.ContentPresenter;
+                if (Pane.Placement == DockPlacementDirection::CenterSplitRight)
+                {
+                    PresentationEntry.SplitRatioChanged = [this, PaneToken = Pane.Token](float SplitRatio)
+                    {
+                        const PaneEntry* PaneBefore = LocatePane(PaneToken);
+                        const float PreviousRatio = (PaneBefore != nullptr) ? PaneBefore->SplitRatio : SplitRatio;
+                        ConfigurePaneSplitRatio(PaneToken, SplitRatio);
+                        const PaneEntry* PaneAfter = LocatePane(PaneToken);
+                        if (PaneAfter != nullptr &&
+                            std::abs(PaneAfter->SplitRatio - PreviousRatio) > 1.0e-3f &&
+                            PaneAfter->SplitRatioChanged)
+                        {
+                            PaneAfter->SplitRatioChanged(PaneAfter->SplitRatio);
+                        }
+                    };
+                }
                 PresentationEntry.VisibilityToggle = &Pane.VisibilityActive;
                 WindowPanes.push_back(std::move(PresentationEntry));
             }
@@ -547,9 +587,10 @@ private:
         std::string            Title{};
         DockPlacementDirection Placement        = DockPlacementDirection::CenterTabGroup;
         float                  SplitRatio       = 0.22f;
-        PaneDirectiveMask      Directives       = PaneDirectiveMask::StandardPaneDirectives;
-        PaneContentPresenter   ContentPresenter{};
-        bool                   VisibilityActive = true;
+        PaneDirectiveMask            Directives       = PaneDirectiveMask::StandardPaneDirectives;
+        PaneContentPresenter         ContentPresenter{};
+        std::function<void(float)>   SplitRatioChanged{};
+        bool                         VisibilityActive = true;
     };
 
     [[nodiscard]] const PaneEntry *LocatePane(WorkspaceDockPaneToken Token) const noexcept

@@ -256,6 +256,7 @@ public:
     void ConfigureProbeReadoutText(std::string_view ReadoutText);
     void ConfigureSceneTitle(std::string_view Title);
     void ConfigureWorkspaceSwitchCallback(WorkspaceSwitchCallback Callback);
+    void ConfigureWorkspaceOptionCount(uint32_t Count) noexcept { WorkspaceOptionCount = (Count >= 3u) ? 3u : 2u; }
     void ConfigureExecutionMode(ViewportExecutionMode Mode, bool Paused = false) noexcept;
     void TogglePlayPause() noexcept;
     void RequestSimulationStep() noexcept { StepRequested = true; }
@@ -348,7 +349,8 @@ private:
     bool                       ProjectionDropdownOpen  = false;                                   // [-]   - Projection selector open
     bool                       WorkspaceDropdownOpen       = false;                           // [-]   - Workspace selector open
     Rectangle2D                WorkspaceButtonBounds       {};                                // [px]  - Workspace selector trigger bounds
-    WorkspaceSwitchCallback    WorkspaceSelectionCallback {};                                // [-]   - Scene/Fracture transition callback
+    WorkspaceSwitchCallback    WorkspaceSelectionCallback {};                                // [-]   - Integrated editor workspace transition callback
+    uint32_t                   WorkspaceOptionCount        = 2u;                               // [cnt] - Scene/Fracture plus optional UV workspace
     bool                       HeaderDebugDropdownOpen = false;                                   // [-]   - Header Debug View DropdownSelector open
     bool                       DebugDropdownOpen       = false;                                   // [-]   - Debug View DropdownSelector open
     bool                       EngineDropdownOpen      = false;                                   // [-]   - Render Engine DropdownSelector open

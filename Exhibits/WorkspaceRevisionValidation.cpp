@@ -36,6 +36,7 @@
 #include "Engine/Threading/Threads/Workspace/WorkspaceThread.h"
 #include "Engine/Workspaces/Revision/RevisionExtension.h"
 #include "Engine/Workspaces/Revision/RevisionTracker.h"
+#include "Engine/Workspaces/UV/UVWorkspaceHost.h"
 #include "Engine/Workspaces/WorkspaceExtension.h"
 #include "Exhibits/SoftwareCanvasRasterizer.h"
 
@@ -130,9 +131,11 @@ namespace
 
     // 4. Round-trip .UVSpace (.UDIM + .UVTile, 64B-aligned coordinates, embedded .Revision) + corruption check.
     UVSpaceDocumentModel UVSource{};
-    UVSource.DocumentTitle        = "TurbineHousingUV";
-    UVSource.GridColumns          = 10u;
-    UVSource.ReferenceScaleMeters = 2.5;
+    UVSource.DocumentTitle                    = "TurbineHousingUV";
+    UVSource.GridColumns                      = 10u;
+    UVSource.ReferenceScaleMeters             = 2.5;
+    UVSource.SplitRatioNormalized             = 0.37f;
+    UVSource.CentralDockSplitRatioNormalized  = 0.64f;
     UVSource.Tiles.push_back({ 0, 0, UVEncoder::ComputeUDIMNumber(0, 0), 1024.0, 8.0 });
     UVSource.Tiles.push_back({ 1, 0, UVEncoder::ComputeUDIMNumber(1, 0), 1024.0, 8.0 });
     UVSource.Tiles.push_back({ 1, 1, UVEncoder::ComputeUDIMNumber(1, 1), 512.0,  4.0 });
@@ -169,7 +172,41 @@ namespace
     if (!VerifyCondition(UVDecoder::ExtractModel(RawUVPayload, UVDecoded, Diagnostic, &UVDecodedRevision), "UVDecoder::ExtractModel") ||
         !VerifyCondition(UVDecoded.Tiles.size() == 3u && UVDecoded.Tiles[2].UDIMNumber == 1012u, "UDIM 1012 reconstructed") ||
         !VerifyCondition(UVDecoded.ParameterizedUVPairs.size() == 8u, "64B-aligned UV coordinate stream preserved") ||
+        !VerifyCondition(std::fabs(UVDecoded.SplitRatioNormalized - 0.37f) < 1.0e-5f &&
+                             std::fabs(UVDecoded.CentralDockSplitRatioNormalized - 0.64f) < 1.0e-5f,
+                         "UV viewport and central dock split ratios round-trip") ||
         !VerifyCondition(UVDecodedRevision.QueryLiveStepCount() == 2u, "Embedded .Revision restored"))
+    {
+        return false;
+    }
+
+    // Verify session save/load applies both ratios and the UV host pushes the central dock ratio into its container.
+    Frontier::Workspaces::UVWorkspaceSession UVSessionWriter{};
+    auto& WriterPreferences = UVSessionWriter.WorkspaceConfig.AccessUVPreferences();
+    WriterPreferences.SplitRatioNormalized = UVSource.SplitRatioNormalized;
+    WriterPreferences.CentralDockSplitRatioNormalized = UVSource.CentralDockSplitRatioNormalized;
+    const std::filesystem::path SessionUVPath = ScratchDir / "session-split-preferences.UVSpace";
+    if (!VerifyCondition(UVSessionWriter.SaveUVSpaceDocument(SessionUVPath, Diagnostic), "UVWorkspaceSession saves split preferences"))
+    {
+        return false;
+    }
+
+    Frontier::Workspaces::UVWorkspaceHost UVHost{};
+    Frontier::Components::HeadlessWorkspaceDockContainer UVDock{};
+    UVHost.RegisterDockPanes(UVDock, false, false, -1.0f, false);
+    if (!VerifyCondition(UVHost.IntakeExternalFileDrop(SessionUVPath, Diagnostic), "UVWorkspaceHost loads .UVSpace split preferences"))
+    {
+        return false;
+    }
+    const auto& LoadedUVPreferences = UVHost.InspectSession().WorkspaceConfig.InspectUVPreferences();
+    if (!VerifyCondition(
+            std::fabs(UVHost.InspectSession().InspectViewportProjection().QuerySplitRatio() - UVSource.SplitRatioNormalized) < 1.0e-5f &&
+                std::fabs(LoadedUVPreferences.SplitRatioNormalized - UVSource.SplitRatioNormalized) < 1.0e-5f,
+            "UVWorkspaceSession load applies the planar/spatial projection split") ||
+        !VerifyCondition(
+            std::fabs(UVHost.QueryCentralSplitRatio() - UVSource.CentralDockSplitRatioNormalized) < 1.0e-5f &&
+                std::fabs(LoadedUVPreferences.CentralDockSplitRatioNormalized - UVSource.CentralDockSplitRatioNormalized) < 1.0e-5f,
+            "UVWorkspaceHost load applies the central dock split"))
     {
         return false;
     }

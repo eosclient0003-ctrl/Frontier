@@ -8,8 +8,12 @@
 //------------------------------------------------------------------------------------------------------------------------
 
 #include "Engine/Workspaces/UV/UVWorkspaceHost.h"
+#include "Engine/Components/Controls/CapsuleButton.h"
+#include "Engine/Components/Panes/InspectorPanel.h"
+#include "Engine/Components/Panes/OutlinerPanel.h"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cctype>
 #include <imgui.h>
@@ -46,7 +50,37 @@ void UVWorkspaceHost::ConfigureLaunchPolicy(const Configuration::EngineConfigura
 
 bool UVWorkspaceHost::AttachVulkanRasterizer(GeometricRaster::UVWorkspaceRasterizer* BoundRasterizer)
 {
-    return Session.AttachVulkanRasterizer(BoundRasterizer);
+    RasterizerAttached = Session.AttachVulkanRasterizer(BoundRasterizer);
+    return RasterizerAttached;
+}
+
+void UVWorkspaceHost::AttachSceneSidebar(OutlinerPanel* TargetOutliner, InspectorPanel* TargetInspector) noexcept
+{
+    SceneOutliner = TargetOutliner;
+    SceneInspector = TargetInspector;
+    if (SceneOutliner == nullptr || SceneInspector == nullptr)
+    {
+        SidebarMode = UVWorkspaceSidebarMode::UV;
+    }
+}
+
+void UVWorkspaceHost::ConfigureSidebarMode(UVWorkspaceSidebarMode Mode) noexcept
+{
+    const UVWorkspaceSidebarMode ResolvedMode =
+        (Mode == UVWorkspaceSidebarMode::Scene && SceneOutliner != nullptr && SceneInspector != nullptr)
+            ? UVWorkspaceSidebarMode::Scene
+            : UVWorkspaceSidebarMode::UV;
+    if (SidebarMode != ResolvedMode)
+    {
+        SidebarMode = ResolvedMode;
+        WorkspaceAppearance::ResetAllPanePointerOwnership();
+    }
+}
+
+void UVWorkspaceHost::ConfigurePresentation(double DeltaSeconds, float ScaleFactor) noexcept
+{
+    PresentationDeltaSeconds = std::isfinite(DeltaSeconds) && DeltaSeconds > 0.0 ? DeltaSeconds : 1.0 / 60.0;
+    PresentationScaleFactor = std::clamp(std::isfinite(ScaleFactor) ? ScaleFactor : 1.0f, 0.25f, 4.0f);
 }
 
 void UVWorkspaceHost::AttachContentBrowserPanel(ContentBrowserPanel* TargetPanel)
@@ -163,7 +197,13 @@ bool UVWorkspaceHost::IntakeExternalFileDrop(
 
     if (Ext == ".uvspace")
     {
-        return Session.LoadUVSpaceDocument(DroppedPath, OutDiagnostic);
+        if (!Session.LoadUVSpaceDocument(DroppedPath, OutDiagnostic))
+        {
+            return false;
+        }
+        ConfigureCentralSplitRatio(
+            Session.WorkspaceConfig.InspectUVPreferences().CentralDockSplitRatioNormalized);
+        return true;
     }
 
     if (Ext == ".png" || Ext == ".jpg" || Ext == ".jpeg" || Ext == ".tga" || Ext == ".hdr")
@@ -191,46 +231,86 @@ bool UVWorkspaceHost::IntakeExternalFileDrop(
     return false;
 }
 
-void UVWorkspaceHost::RegisterDockPanes(Components::HeadlessWorkspaceDockContainer& DockContainer)
+void UVWorkspaceHost::RegisterDockPanes(
+    Components::HeadlessWorkspaceDockContainer& DockContainer,
+    bool InitiallyVisible,
+    bool IncludeFeatureSetPeers,
+    float CentralSplitRatio,
+    bool IncludeSidebarPanes)
 {
     using Components::DockPlacementDirection;
     using Components::PaneDirectiveMask;
     using Components::WorkspaceDockPaneDescriptor;
 
-    RegisteredTabCount = 0u;
+    if (RegisteredDockContainer == &DockContainer && QueryDockPanesRegistered())
+    {
+        ConfigureDockPaneVisibility(DockContainer, InitiallyVisible);
+        return;
+    }
 
-    // Left Pane: Outliner (UV Space)
-    (void)DockContainer.RegisterPane(WorkspaceDockPaneDescriptor{
-        "Outliner",
-        DockPlacementDirection::SplitLeft,
-        0.19f,
-        PaneDirectiveMask::StandardPaneDirectives,
-        [this]() { Outliner.PresentInImGuiPane(1.0 / 60.0, 1.0f); },
-    });
+    RegisteredDockContainer = &DockContainer;
+    OutlinerPaneToken       = {};
+    Viewport2DPaneToken     = {};
+    Viewport3DPaneToken     = {};
+    InspectorPaneToken      = {};
+    RegisteredTabCount      = 0u;
+    SidebarPanesRegistered  = IncludeSidebarPanes;
 
-    // Separate Central Viewports: dedicated 2D UV Canvas & dedicated 3D Surface Viewport
-    (void)DockContainer.RegisterPane(WorkspaceDockPaneDescriptor{
+    PaneDirectiveMask SidePaneDirectives = PaneDirectiveMask::StandardPaneDirectives;
+    PaneDirectiveMask CentralPaneDirectives = PaneDirectiveMask::CentralViewportDirectives;
+    if (!InitiallyVisible)
+    {
+        SidePaneDirectives    = SidePaneDirectives & ~PaneDirectiveMask::EnableInitialVisibility;
+        CentralPaneDirectives = CentralPaneDirectives & ~PaneDirectiveMask::EnableInitialVisibility;
+    }
+    if (!IncludeSidebarPanes)
+    {
+        CentralPaneDirectives = CentralPaneDirectives & ~PaneDirectiveMask::EnableCrossWindowDocking;
+    }
+
+    // Standalone hosts own their sidebars; integrated editor mode reuses the editor's left/right pane slots.
+    if (IncludeSidebarPanes)
+    {
+        OutlinerPaneToken = DockContainer.RegisterPane(WorkspaceDockPaneDescriptor{
+            "Outliner",
+            DockPlacementDirection::SplitLeft,
+            0.19f,
+            SidePaneDirectives,
+            [this]() { PresentOutlinerSidebar(); },
+        });
+    }
+
+    // Separate Central Viewports: dedicated 2D UV Canvas & dedicated 3D Surface Viewport.
+    Viewport2DPaneToken = DockContainer.RegisterPane(WorkspaceDockPaneDescriptor{
         "2D UV",
         DockPlacementDirection::CenterTabGroup,
         0.50f,
-        PaneDirectiveMask::CentralViewportDirectives,
-        [this]() { ViewportHost2D.PresentInImGuiPane(1.0 / 60.0, 1.0f); },
+        CentralPaneDirectives,
+        [this]() { ViewportHost2D.PresentInImGuiPane(PresentationDeltaSeconds, PresentationScaleFactor); },
     });
     ++RegisteredTabCount;
 
-    const float RightSplitRatio =
+    const float DefaultSplitRatio =
         (ActiveEngineConfig.QueryLaunchMode() == Configuration::HostLaunchMode::FeatureSet) ? 0.42f : 0.50f;
-    (void)DockContainer.RegisterPane(WorkspaceDockPaneDescriptor{
+    const float PreferredSplitRatio = Session.WorkspaceConfig.InspectUVPreferences().CentralDockSplitRatioNormalized;
+    const float RequestedSplitRatio = std::isfinite(CentralSplitRatio) && CentralSplitRatio >= 0.0f
+        ? CentralSplitRatio
+        : PreferredSplitRatio;
+    const float RightSplitRatio = std::isfinite(RequestedSplitRatio)
+        ? std::clamp(RequestedSplitRatio, 0.10f, 0.85f)
+        : DefaultSplitRatio;
+    Session.WorkspaceConfig.AccessUVPreferences().CentralDockSplitRatioNormalized = RightSplitRatio;
+    Viewport3DPaneToken = DockContainer.RegisterPane(WorkspaceDockPaneDescriptor{
         "3D Surface",
         DockPlacementDirection::CenterSplitRight,
         RightSplitRatio,
-        PaneDirectiveMask::CentralViewportDirectives,
-        [this]() { ViewportHost3D.PresentInImGuiPane(1.0 / 60.0, 1.0f); },
+        CentralPaneDirectives,
+        [this]() { ViewportHost3D.PresentInImGuiPane(PresentationDeltaSeconds, PresentationScaleFactor); },
+        [this](float SplitRatio) { ConfigureCentralSplitRatio(SplitRatio); },
     });
     ++RegisteredTabCount;
 
-    // In HostLaunchMode::FeatureSet, register peer domain workspace tabs in the central dock group
-    if (ActiveEngineConfig.QueryLaunchMode() == Configuration::HostLaunchMode::FeatureSet)
+    if (IncludeFeatureSetPeers && ActiveEngineConfig.QueryLaunchMode() == Configuration::HostLaunchMode::FeatureSet)
     {
         const char* PeerWorkspaces[4] = {
             "Geometry",
@@ -244,7 +324,7 @@ void UVWorkspaceHost::RegisterDockPanes(Components::HeadlessWorkspaceDockContain
                 PeerTitle,
                 DockPlacementDirection::CenterTabGroup,
                 0.50f,
-                PaneDirectiveMask::CentralViewportDirectives,
+                CentralPaneDirectives,
                 [PeerTitle]()
                 {
                     ImGui::TextUnformatted(PeerTitle);
@@ -254,14 +334,129 @@ void UVWorkspaceHost::RegisterDockPanes(Components::HeadlessWorkspaceDockContain
         }
     }
 
-    // Right Pane: 5-Tab UV Inspector
-    (void)DockContainer.RegisterPane(WorkspaceDockPaneDescriptor{
-        "Inspector",
-        DockPlacementDirection::SplitRight,
-        0.24f,
-        PaneDirectiveMask::StandardPaneDirectives,
-        [this]() { Inspector.PresentInImGuiPane(1.0 / 60.0, 1.0f); },
-    });
+    if (IncludeSidebarPanes)
+    {
+        InspectorPaneToken = DockContainer.RegisterPane(WorkspaceDockPaneDescriptor{
+            "Inspector",
+            DockPlacementDirection::SplitRight,
+            0.24f,
+            SidePaneDirectives,
+            [this]() { PresentInspectorSidebar(); },
+        });
+    }
+}
+
+void UVWorkspaceHost::ConfigureDockPaneVisibility(
+    Components::HeadlessWorkspaceDockContainer& DockContainer,
+    bool Visible) noexcept
+{
+    if (RegisteredDockContainer != &DockContainer)
+    {
+        return;
+    }
+    DockContainer.TogglePaneVisibility(Viewport2DPaneToken, Visible);
+    DockContainer.TogglePaneVisibility(Viewport3DPaneToken, Visible);
+    if (SidebarPanesRegistered)
+    {
+        DockContainer.TogglePaneVisibility(OutlinerPaneToken, Visible);
+        DockContainer.TogglePaneVisibility(InspectorPaneToken, Visible);
+    }
+}
+
+float UVWorkspaceHost::QueryCentralSplitRatio() const noexcept
+{
+    if (!QueryDockPanesRegistered())
+    {
+        return Session.WorkspaceConfig.InspectUVPreferences().CentralDockSplitRatioNormalized;
+    }
+    return RegisteredDockContainer->InspectPane(Viewport3DPaneToken).SplitRatio;
+}
+
+void UVWorkspaceHost::ConfigureCentralSplitRatio(float SplitRatio) noexcept
+{
+    if (!std::isfinite(SplitRatio))
+    {
+        return;
+    }
+
+    const float ClampedSplitRatio = std::clamp(SplitRatio, 0.10f, 0.85f);
+    Session.WorkspaceConfig.AccessUVPreferences().CentralDockSplitRatioNormalized = ClampedSplitRatio;
+    if (QueryDockPanesRegistered())
+    {
+        RegisteredDockContainer->ConfigurePaneSplitRatio(Viewport3DPaneToken, ClampedSplitRatio);
+    }
+}
+
+void UVWorkspaceHost::PresentSidebarContextControl()
+{
+    if (SceneOutliner == nullptr || SceneInspector == nullptr)
+    {
+        SidebarMode = UVWorkspaceSidebarMode::UV;
+        return;
+    }
+
+    const float  SafeScale = std::max(0.25f, PresentationScaleFactor);
+    const ImVec2 Available = ImGui::GetContentRegionAvail();
+    const float  Width     = std::max(80.0f, Available.x);
+    constexpr float Height = 30.0f;
+
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3.0f);
+    const ImVec2 BarScreen = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##UVWorkspaceSidebarMode", ImVec2(Width, Height));
+
+    PixelSpace Surface(ImGui::GetWindowDrawList(), { BarScreen.x, BarScreen.y }, SafeScale);
+    const Rectangle2D BarBounds{ 0.0f, 0.0f, Width / SafeScale, Height / SafeScale };
+    const Rectangle2D ScreenBounds{ BarScreen.x, BarScreen.y, Width, Height };
+    const PaneInputReading Input = WorkspaceAppearance::CaptureImGuiPaneInput(ScreenBounds, SafeScale);
+    static constexpr std::array<const char*, 2u> SidebarLabels {{ "UV", "Scene" }};
+    const uint32_t ActiveIndex = (SidebarMode == UVWorkspaceSidebarMode::Scene) ? 1u : 0u;
+    uint32_t       SelectedIndex = ActiveIndex;
+
+    if (CapsuleButton::ConstructSegmented(
+            Surface,
+            BarBounds,
+            SidebarLabels.data(),
+            static_cast<uint32_t>(SidebarLabels.size()),
+            ActiveIndex,
+            Input.PrimaryPointer,
+            SelectedIndex).Clicked)
+    {
+        ConfigureSidebarMode(SelectedIndex == 1u ? UVWorkspaceSidebarMode::Scene : UVWorkspaceSidebarMode::UV);
+    }
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3.0f);
+}
+
+void UVWorkspaceHost::PresentOutlinerSidebar()
+{
+    if (ImGui::GetCurrentContext() == nullptr)
+    {
+        return;
+    }
+    PresentSidebarContextControl();
+    if (SidebarMode == UVWorkspaceSidebarMode::Scene && SceneOutliner != nullptr)
+    {
+        SceneOutliner->PresentInImGuiPane(PresentationDeltaSeconds, PresentationScaleFactor);
+    }
+    else
+    {
+        Outliner.PresentInImGuiPane(PresentationDeltaSeconds, PresentationScaleFactor);
+    }
+}
+
+void UVWorkspaceHost::PresentInspectorSidebar()
+{
+    if (ImGui::GetCurrentContext() == nullptr)
+    {
+        return;
+    }
+    if (SidebarMode == UVWorkspaceSidebarMode::Scene && SceneInspector != nullptr)
+    {
+        SceneInspector->PresentInImGuiPane(PresentationDeltaSeconds, PresentationScaleFactor);
+    }
+    else
+    {
+        Inspector.PresentInImGuiPane(PresentationDeltaSeconds, PresentationScaleFactor);
+    }
 }
 
 } // namespace Frontier::Workspaces

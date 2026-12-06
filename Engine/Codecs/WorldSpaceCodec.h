@@ -14,6 +14,7 @@
 #include "Engine/GeometricRaster/Visibility/DepthPyramidSequence.h"
 #include "Engine/Mathematics/LinearColors.h"
 #include "Engine/World/PortalSystem.h"
+#include "Engine/World/SceneLayerTypes.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -88,6 +89,11 @@ struct WorldSpaceDocumentModel
     GeometricRaster::PerspectiveCameraBasis      EditorCamera                {};
     std::vector<WorldCameraPresetEntry>          CameraPresets               {};
     std::vector<std::string>                     MaterialPalettePaths        {};
+    World::SceneWorkspaceToken                   SceneWorkspaceToken         = World::DefaultSceneWorkspaceToken; // [id] - Typed Scene document identity
+    std::vector<World::SceneLayerDescriptor>      SceneLayers                 {}; // [-] - Persistent Scene layer definitions
+    std::vector<World::SceneLayerAssignment>      SceneLayerAssignments       {}; // [-] - Persistent object/group membership
+    World::SceneLayerFilterDescriptor             SceneLayerFilter            {}; // [-] - Saved Scene-layer filter preferences
+    std::vector<World::SceneHierarchyGroupDescriptor> HierarchyGroups            {}; // [-] - Persistent Outliner groups/folders
     Mathematics::LinearRGB                       SkyRadiance                 { 0.0f, 0.0f, 0.0f };
     bool                                         SkyRadianceAuthored         = false;
     bool                                         SolarAtmosphereEnabled      = false;

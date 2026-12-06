@@ -60,8 +60,9 @@ struct UVWorkspacePreferences
     uint32_t                IslandMarginPixels     = 12u;                                       // [px]   - Bleed gutter padding
     uint32_t                RotationStepDegrees    = 90u;                                       // [°]    - Candidate pack orientations
     float                   TargetTexelDensity     = 850.0f;                                    // [px/m] - Physical texel density
-    float                   SplitRatioNormalized   = 0.50f;                                     // [0-1]  - 2D/3D divider ratio
-    float                   LeftOutlinerWidthPx    = 304.0f;                                    // [px]   - UV Space pane width
+    float                   SplitRatioNormalized            = 0.50f;                             // [0-1] - Combined viewport 2D/3D divider ratio
+    float                   CentralDockSplitRatioNormalized = 0.50f;                             // [0-1] - Dedicated central 2D/3D pane split ratio
+    float                   LeftOutlinerWidthPx             = 304.0f;                            // [px]   - UV Space pane width
     float                   RightInspectorWidthPx  = 336.0f;                                    // [px]   - Inspector pane width
     bool                    WireframeOverlayEnabled = false;                                    // [-]    - 3D wireframe visibility (default off)
     bool                    SeamOverlayEnabled     = false;                                     // [-]    - Optional seam debug (OFF by default)

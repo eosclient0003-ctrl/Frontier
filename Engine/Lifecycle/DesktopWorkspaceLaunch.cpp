@@ -1085,6 +1085,8 @@ int LaunchDesktopWorkspace(
             FractureBrowserPtr->AccessPanel().ConfigureShelfExtent(ContentShelfExtent::Closed, true);
             FractureHostPtr->AttachContentBrowserPanel(&FractureBrowserPtr->AccessPanel());
             FractureHostPtr->AttachVulkanDevice(DeviceInterchange, CompiledShaderDir);
+            FractureHostPtr->AccessViewport().ConfigureWorkspaceOptionCount(
+                DeviceInterchange.Ready() && !CompiledShaderDir.empty() ? 3u : 2u);
             FractureHostPtr->AccessViewport().ConfigureWorkspaceSwitchCallback(
                 [&](uint32_t WorkspaceIndex)
                 {
@@ -1097,6 +1099,21 @@ int LaunchDesktopWorkspace(
                         EditorLoopPtr != nullptr)
                     {
                         (void)EditorLoopPtr->ActivateAuthoringWorkspace(EditorAuthoringWorkspace::Scene);
+                        CurrentSurface = ActiveHostSurface::WorldEditorSurface;
+                    }
+                    else if (WorkspaceIndex == static_cast<uint32_t>(EditorAuthoringWorkspace::Fracture))
+                    {
+                        CurrentSurface = ActiveHostSurface::FractureWorkspaceSurface;
+                    }
+                    else if (WorkspaceIndex == static_cast<uint32_t>(EditorAuthoringWorkspace::UV) &&
+                             EnsureEditorLifecycleReady(
+                                 InitialOptions.StartupProjectSpacePath,
+                                 {},
+                                 false,
+                                 InitialOptions.StartupProjectSceneVariantIndex) &&
+                             EditorLoopPtr != nullptr &&
+                             EditorLoopPtr->ActivateAuthoringWorkspace(EditorAuthoringWorkspace::UV))
+                    {
                         CurrentSurface = ActiveHostSurface::WorldEditorSurface;
                     }
                 });
@@ -1572,6 +1589,15 @@ int LaunchDesktopWorkspace(
             for (const std::string& DropFile : DroppedPaths)
             {
                 (void)HostProjectBrowserPtr->RegisterDiskPathInCollection(std::filesystem::path(DropFile), true);
+            }
+        }
+        else if (CurrentSurface == ActiveHostSurface::WorldEditorSurface && EditorLoopPtr &&
+                 EditorLoopPtr->QueryActiveAuthoringWorkspace() == Lifecycle::EditorAuthoringWorkspace::UV)
+        {
+            for (const std::string& DropFile : DroppedPaths)
+            {
+                std::string DropDiag {};
+                (void)EditorLoopPtr->IntakeActiveUVWorkspaceFileDrop(std::filesystem::path(DropFile), DropDiag);
             }
         }
         else if (CurrentSurface == ActiveHostSurface::BakingWorkspaceSurface && BakingHostReady && BakingHostPtr)

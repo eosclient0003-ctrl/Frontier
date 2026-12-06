@@ -2364,6 +2364,8 @@ bool UVWorkspaceSession::SaveUVSpaceDocument(
     Model.ReferenceScaleMeters = 1.0;
 
     const auto& Prefs = WorkspaceConfig.InspectUVPreferences();
+    Model.SplitRatioNormalized            = Prefs.SplitRatioNormalized;
+    Model.CentralDockSplitRatioNormalized = Prefs.CentralDockSplitRatioNormalized;
     for (const uint32_t UDIMCode : Asset.UDIMTiles)
     {
         const int32_t TileU = static_cast<int32_t>((UDIMCode - 1001u) % 10u);
@@ -2400,6 +2402,13 @@ bool UVWorkspaceSession::LoadUVSpaceDocument(
         OutDiagnostic = "ParameterizedUVPairs count does not match active PolygonNetwork::Edges.";
         return false;
     }
+
+    Configuration::UVWorkspacePreferences LoadedPreferences = WorkspaceConfig.InspectUVPreferences();
+    LoadedPreferences.SplitRatioNormalized            = LoadedModel.SplitRatioNormalized;
+    LoadedPreferences.CentralDockSplitRatioNormalized = LoadedModel.CentralDockSplitRatioNormalized;
+    WorkspaceConfig.ConfigureUVPreferences(LoadedPreferences);
+    ActiveDocument.AccessViewportProjection().ConfigureSplitRatio(
+        WorkspaceConfig.InspectUVPreferences().SplitRatioNormalized);
 
     Asset.UDIMTiles.clear();
     for (const auto& Tile : LoadedModel.Tiles)

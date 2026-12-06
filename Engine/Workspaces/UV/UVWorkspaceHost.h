@@ -22,11 +22,24 @@
 #include "Engine/Editor/Explorer/ContentBrowser.h"
 #endif
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
+namespace Frontier
+{
+class InspectorPanel;
+class OutlinerPanel;
+}
+
 namespace Frontier::Workspaces
 {
+
+enum class UVWorkspaceSidebarMode : uint8_t
+{
+    UV    = 0u,
+    Scene = 1u,
+};
 
 class UVWorkspaceHost
 {
@@ -45,7 +58,30 @@ public:
         const std::filesystem::path& DroppedPath,
         std::string&                 OutDiagnostic);
 
-    void RegisterDockPanes(Components::HeadlessWorkspaceDockContainer& DockContainer);
+    void AttachSceneSidebar(OutlinerPanel* SceneOutliner, InspectorPanel* SceneInspector) noexcept;
+    void ConfigureSidebarMode(UVWorkspaceSidebarMode Mode) noexcept;
+    [[nodiscard]] UVWorkspaceSidebarMode QuerySidebarMode() const noexcept { return SidebarMode; }
+    void ConfigurePresentation(double DeltaSeconds, float ScaleFactor) noexcept;
+    void PresentOutlinerSidebar();
+    void PresentInspectorSidebar();
+
+    void RegisterDockPanes(
+        Components::HeadlessWorkspaceDockContainer& DockContainer,
+        bool InitiallyVisible = true,
+        bool IncludeFeatureSetPeers = true,
+        float CentralSplitRatio = -1.0f,
+        bool IncludeSidebarPanes = true);
+    void ConfigureDockPaneVisibility(
+        Components::HeadlessWorkspaceDockContainer& DockContainer,
+        bool Visible) noexcept;
+    [[nodiscard]] bool QueryDockPanesRegistered() const noexcept
+    {
+        return RegisteredDockContainer != nullptr && Viewport2DPaneToken.Valid() && Viewport3DPaneToken.Valid() &&
+               (!SidebarPanesRegistered || (OutlinerPaneToken.Valid() && InspectorPaneToken.Valid()));
+    }
+    [[nodiscard]] float QueryCentralSplitRatio() const noexcept;
+    void ConfigureCentralSplitRatio(float SplitRatio) noexcept;
+    [[nodiscard]] bool QueryRasterizerAttached() const noexcept { return RasterizerAttached; }
 
     [[nodiscard]] UVWorkspaceSession&       AccessSession() noexcept       { return Session; }
     [[nodiscard]] const UVWorkspaceSession& InspectSession() const noexcept { return Session; }
@@ -57,13 +93,27 @@ public:
     [[nodiscard]] uint32_t                  QueryRegisteredTabCount() const noexcept { return RegisteredTabCount; }
 
 private:
+    void PresentSidebarContextControl();
+
     Configuration::EngineConfiguration ActiveEngineConfig {};
     UVWorkspaceSession                 Session            {};
     UVOutlinerPanel                    Outliner           {};
     UVViewportHost                     ViewportHost2D     {};
     UVViewportHost                     ViewportHost3D     {};
     UVInspectorPanel                   Inspector          {};
+    OutlinerPanel*                     SceneOutliner      = nullptr;
+    InspectorPanel*                    SceneInspector     = nullptr;
+    Components::HeadlessWorkspaceDockContainer* RegisteredDockContainer = nullptr;
+    Components::WorkspaceDockPaneToken OutlinerPaneToken {};
+    Components::WorkspaceDockPaneToken Viewport2DPaneToken {};
+    Components::WorkspaceDockPaneToken Viewport3DPaneToken {};
+    Components::WorkspaceDockPaneToken InspectorPaneToken {};
+    UVWorkspaceSidebarMode             SidebarMode       = UVWorkspaceSidebarMode::UV;
+    bool                               SidebarPanesRegistered = true;
+    double                             PresentationDeltaSeconds = 1.0 / 60.0;
+    float                              PresentationScaleFactor = 1.0f;
     uint32_t                           RegisteredTabCount = 0u;
+    bool                               RasterizerAttached = false;
     ContentBrowserPanel*               BoundBrowserPanel  = nullptr;
 #if FRONTIER_EDITOR_ENABLED
     Editor::Explorer::ContentBrowser*  BoundBrowser       = nullptr;

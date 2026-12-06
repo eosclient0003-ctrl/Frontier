@@ -9,6 +9,7 @@
 
 #include "Engine/Components/Panes/OutlinerPanel.h"
 #include "Engine/Components/ContentBrowser/ThumbnailSheetRepository.h"
+#include "Engine/Components/Controls/CapsuleButton.h"
 #include "Engine/Components/Controls/DropdownSelector.h"
 #include "Engine/Components/VectorIcons/VectorIconRepository.h"
 #include "Engine/Constants/EngineConstants.h"
@@ -20,6 +21,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
 namespace Frontier
 {
@@ -141,6 +143,31 @@ std::string OutlinerPanel::GenerateUniqueTitle(std::string_view StemTitle) const
     return Candidate;
 }
 
+std::string OutlinerPanel::GenerateStableIdentifier(OutlinerSlotToken Token) const
+{
+    const std::string Stem = "scene-row-" + std::to_string(Token.Identifier);
+    auto Exists = [&](std::string_view Identifier) noexcept
+    {
+        return std::any_of(Entries.begin(), Entries.end(), [&](const OutlinerRecordEntry& Entry)
+        {
+            return Entry.StableIdentifier == Identifier;
+        });
+    };
+    if (!Exists(Stem))
+    {
+        return Stem;
+    }
+    for (uint32_t Suffix = 2u; Suffix < 10000u; ++Suffix)
+    {
+        const std::string Candidate = Stem + "-" + std::to_string(Suffix);
+        if (!Exists(Candidate))
+        {
+            return Candidate;
+        }
+    }
+    return Stem + "-overflow-" + std::to_string(Token.Identifier);
+}
+
 OutlinerSlotToken OutlinerPanel::ConstructFromTemplate(uint32_t TemplateIndex, OutlinerSlotToken ExplicitEnclosure)
 {
     if (ConstructTemplates.empty())
@@ -168,6 +195,7 @@ OutlinerSlotToken OutlinerPanel::ConstructFromTemplate(uint32_t TemplateIndex, O
 
     OutlinerRecordEntry Created{};
     Created.Token             = OutlinerSlotToken{ NextTokenCounter++ };
+    Created.StableIdentifier  = GenerateStableIdentifier(Created.Token);
     Created.EnclosingToken    = (FindEntry(TargetEnclosure) != nullptr) ? TargetEnclosure : OutlinerSlotToken{};
     Created.Category          = Preset.Category;
     Created.Title             = GenerateUniqueTitle(Preset.DefaultTitle);
@@ -185,6 +213,10 @@ OutlinerSlotToken OutlinerPanel::ConstructFromTemplate(uint32_t TemplateIndex, O
     Entries.push_back(std::move(Created));
     const OutlinerSlotToken Issued = Entries.back().Token;
     SelectSingle(Issued);
+    if (SceneLayerManagementAvailable && Entries.back().Category == ConstructSlotCategory::Folder)
+    {
+        NotifySceneLayerChange();
+    }
     return Issued;
 }
 
@@ -198,6 +230,7 @@ OutlinerSlotToken OutlinerPanel::ConstructFolder(std::string_view FolderTitle, O
 
     OutlinerRecordEntry Created{};
     Created.Token             = OutlinerSlotToken{ NextTokenCounter++ };
+    Created.StableIdentifier  = GenerateStableIdentifier(Created.Token);
     Created.EnclosingToken    = TargetEnclosure;
     Created.Category          = ConstructSlotCategory::Folder;
     Created.Title             = GenerateUniqueTitle(FolderTitle.empty() ? "Folder" : FolderTitle);
@@ -215,12 +248,25 @@ OutlinerSlotToken OutlinerPanel::ConstructFolder(std::string_view FolderTitle, O
     Entries.push_back(std::move(Created));
     const OutlinerSlotToken Issued = Entries.back().Token;
     SelectSingle(Issued);
+    if (SceneLayerManagementAvailable)
+    {
+        NotifySceneLayerChange();
+    }
     return Issued;
 }
 
 OutlinerSlotToken OutlinerPanel::ConstructDirectEntry(OutlinerRecordEntry Record)
 {
     Record.Token = OutlinerSlotToken{ NextTokenCounter++ };
+    if (Record.StableIdentifier.empty())
+    {
+        Record.StableIdentifier = GenerateStableIdentifier(Record.Token);
+    }
+    else if (std::any_of(Entries.begin(), Entries.end(), [&](const OutlinerRecordEntry& Existing)
+             { return Existing.StableIdentifier == Record.StableIdentifier; }))
+    {
+        Record.StableIdentifier = GenerateStableIdentifier(Record.Token);
+    }
     if (Record.EnclosingToken.Valid() && FindEntry(Record.EnclosingToken) == nullptr)
     {
         Record.EnclosingToken = {};
@@ -230,6 +276,10 @@ OutlinerSlotToken OutlinerPanel::ConstructDirectEntry(OutlinerRecordEntry Record
         EnclosureEntry->Expanded = true;
     }
     Entries.push_back(std::move(Record));
+    if (SceneLayerManagementAvailable && Entries.back().Category == ConstructSlotCategory::Folder)
+    {
+        NotifySceneLayerChange();
+    }
     return Entries.back().Token;
 }
 
@@ -282,6 +332,10 @@ bool OutlinerPanel::DeleteSlot(OutlinerSlotToken Token) noexcept
     if (MatchesCondemned(SelectionAnchor))
     {
         SelectionAnchor = SelectedTokens.empty() ? OutlinerSlotToken{} : SelectedTokens.front();
+    }
+    if (SceneLayerManagementAvailable)
+    {
+        NotifySceneLayerChange();
     }
     return true;
 }
@@ -423,6 +477,248 @@ void OutlinerPanel::ConfigureDirectConstructCallback(std::function<void(std::str
     DirectConstructCallback = std::move(Callback);
 }
 
+void OutlinerPanel::ConfigureSceneLayerCollection(
+    std::span<const World::SceneLayerDescriptor> Layers,
+    const World::SceneLayerFilterDescriptor& Filter)
+{
+    SceneLayers.clear();
+    SceneLayers.reserve(Layers.size());
+    for (const World::SceneLayerDescriptor& Layer : Layers)
+    {
+        if (!Layer.Token.Valid() || Layer.Token.Identifier > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
+            !Layer.WorkspaceToken.Valid() || Layer.Title.empty())
+        {
+            continue;
+        }
+        const bool Duplicate = std::any_of(SceneLayers.begin(), SceneLayers.end(), [&](const World::SceneLayerDescriptor& Existing)
+        {
+            return Existing.Token == Layer.Token && Existing.WorkspaceToken == Layer.WorkspaceToken;
+        });
+        if (!Duplicate)
+        {
+            SceneLayers.push_back(Layer);
+        }
+    }
+    SceneLayerFilter = Filter;
+    SceneLayerManagementAvailable = true;
+    if (!SceneLayerFilter.WorkspaceToken.Valid())
+    {
+        SceneLayerFilter.WorkspaceToken = World::DefaultSceneWorkspaceToken;
+    }
+    if (SceneLayerFilter.FilterMode != World::SceneLayerFilterMode::AllLayers &&
+        SceneLayerFilter.FilterMode != World::SceneLayerFilterMode::ActiveLayer &&
+        SceneLayerFilter.FilterMode != World::SceneLayerFilterMode::EnabledLayers)
+    {
+        SceneLayerFilter.FilterMode = World::SceneLayerFilterMode::AllLayers;
+    }
+
+    if (FindSceneLayer(SceneLayerFilter.ActiveLayerToken) == nullptr ||
+        FindSceneLayer(SceneLayerFilter.ActiveLayerToken)->WorkspaceToken != SceneLayerFilter.WorkspaceToken)
+    {
+        SceneLayerFilter.ActiveLayerToken = {};
+        for (const World::SceneLayerDescriptor& Layer : SceneLayers)
+        {
+            if (Layer.Token.Valid() && Layer.WorkspaceToken == SceneLayerFilter.WorkspaceToken)
+            {
+                SceneLayerFilter.ActiveLayerToken = Layer.Token;
+                break;
+            }
+        }
+    }
+
+    std::vector<World::SceneLayerToken> EnabledTokens{};
+    EnabledTokens.reserve(SceneLayerFilter.EnabledLayerTokens.size());
+    for (const World::SceneLayerToken Token : SceneLayerFilter.EnabledLayerTokens)
+    {
+        const World::SceneLayerDescriptor* Layer = FindSceneLayer(Token);
+        if (Layer != nullptr && Layer->WorkspaceToken == SceneLayerFilter.WorkspaceToken &&
+            std::find(EnabledTokens.begin(), EnabledTokens.end(), Token) == EnabledTokens.end())
+        {
+            EnabledTokens.push_back(Token);
+        }
+    }
+    SceneLayerFilter.EnabledLayerTokens = std::move(EnabledTokens);
+}
+
+void OutlinerPanel::ConfigureSceneLayerChangeCallback(
+    std::function<void(
+        std::span<const World::SceneLayerDescriptor>,
+        const World::SceneLayerFilterDescriptor&)> Callback)
+{
+    SceneLayerChangeCallback = std::move(Callback);
+}
+
+void OutlinerPanel::NotifySceneLayerMetadataChanged() noexcept
+{
+    if (SceneLayerManagementAvailable)
+    {
+        NotifySceneLayerChange();
+    }
+}
+
+void OutlinerPanel::ConfigureSceneLayerFilterMode(World::SceneLayerFilterMode Mode)
+{
+    if (Mode != World::SceneLayerFilterMode::AllLayers &&
+        Mode != World::SceneLayerFilterMode::ActiveLayer &&
+        Mode != World::SceneLayerFilterMode::EnabledLayers)
+    {
+        return;
+    }
+    if (SceneLayerFilter.FilterMode != Mode)
+    {
+        SceneLayerFilter.FilterMode = Mode;
+        NotifySceneLayerChange();
+    }
+}
+
+void OutlinerPanel::ConfigureActiveSceneLayer(World::SceneLayerToken Token)
+{
+    const World::SceneLayerDescriptor* Layer = FindSceneLayer(Token);
+    if (Layer == nullptr || Layer->WorkspaceToken != SceneLayerFilter.WorkspaceToken ||
+        SceneLayerFilter.ActiveLayerToken == Token)
+    {
+        return;
+    }
+    SceneLayerFilter.ActiveLayerToken = Token;
+    if (SceneLayerFilter.FilterMode == World::SceneLayerFilterMode::EnabledLayers &&
+        std::find(
+            SceneLayerFilter.EnabledLayerTokens.begin(),
+            SceneLayerFilter.EnabledLayerTokens.end(),
+            Token) == SceneLayerFilter.EnabledLayerTokens.end())
+    {
+        SceneLayerFilter.EnabledLayerTokens.push_back(Token);
+    }
+    NotifySceneLayerChange();
+}
+
+void OutlinerPanel::ConfigureSceneLayerEnabled(World::SceneLayerToken Token, bool Enabled)
+{
+    const World::SceneLayerDescriptor* Layer = FindSceneLayer(Token);
+    if (Layer == nullptr || Layer->WorkspaceToken != SceneLayerFilter.WorkspaceToken)
+    {
+        return;
+    }
+
+    const auto Existing = std::find(
+        SceneLayerFilter.EnabledLayerTokens.begin(),
+        SceneLayerFilter.EnabledLayerTokens.end(),
+        Token);
+    if (Enabled && Existing == SceneLayerFilter.EnabledLayerTokens.end())
+    {
+        SceneLayerFilter.EnabledLayerTokens.push_back(Token);
+        NotifySceneLayerChange();
+    }
+    else if (!Enabled && Existing != SceneLayerFilter.EnabledLayerTokens.end())
+    {
+        SceneLayerFilter.EnabledLayerTokens.erase(Existing);
+        NotifySceneLayerChange();
+    }
+}
+
+void OutlinerPanel::AssignSelectionToActiveSceneLayer() noexcept
+{
+    const World::SceneLayerDescriptor* Layer = FindSceneLayer(SceneLayerFilter.ActiveLayerToken);
+    if (Layer == nullptr || Layer->WorkspaceToken != SceneLayerFilter.WorkspaceToken)
+    {
+        return;
+    }
+
+    bool Changed = false;
+    for (const OutlinerSlotToken Token : SelectedTokens)
+    {
+        if (OutlinerRecordEntry* Entry = AccessEntry(Token);
+            Entry != nullptr && !Entry->StableIdentifier.empty() &&
+            Entry->SceneLayerMembershipToken != Layer->Token)
+        {
+            Entry->SceneLayerMembershipToken = Layer->Token;
+            Changed = true;
+        }
+    }
+    if (Changed)
+    {
+        NotifySceneLayerChange();
+    }
+}
+
+World::SceneLayerToken OutlinerPanel::ConstructSceneLayer(std::string_view Title)
+{
+    uint64_t NextIdentifier = 1u;
+    for (const World::SceneLayerDescriptor& Layer : SceneLayers)
+    {
+        if (Layer.Token.Identifier >= NextIdentifier && Layer.Token.Identifier != UINT64_MAX)
+        {
+            NextIdentifier = Layer.Token.Identifier + 1u;
+        }
+    }
+    if (NextIdentifier == 0u || NextIdentifier >= static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))
+    {
+        return {};
+    }
+
+    std::string ResolvedTitle(Title.empty() ? "Scene Layer" : Title);
+    auto TitleExists = [&](std::string_view Candidate) noexcept
+    {
+        return std::any_of(SceneLayers.begin(), SceneLayers.end(), [&](const World::SceneLayerDescriptor& Layer)
+        {
+            return Layer.WorkspaceToken == SceneLayerFilter.WorkspaceToken && Layer.Title == Candidate;
+        });
+    };
+    if (TitleExists(ResolvedTitle))
+    {
+        const std::string StemTitle = ResolvedTitle;
+        for (uint32_t Suffix = 2u; Suffix < 10000u; ++Suffix)
+        {
+            ResolvedTitle = StemTitle + " " + std::to_string(Suffix);
+            if (!TitleExists(ResolvedTitle))
+            {
+                break;
+            }
+        }
+    }
+
+    static constexpr std::array<uint32_t, 5u> LayerTints {{
+        0xA2B87CFFu, 0x7FA9D9FFu, 0xD99A7FFFu, 0xA98BD9FFu, 0x77B6A0FFu,
+    }};
+    const std::size_t TintIndex = SceneLayers.size() % LayerTints.size();
+    World::SceneLayerDescriptor NewLayer{};
+    NewLayer.Token          = World::SceneLayerToken{ NextIdentifier };
+    NewLayer.WorkspaceToken = SceneLayerFilter.WorkspaceToken;
+    NewLayer.Title          = std::move(ResolvedTitle);
+    NewLayer.TintRgba       = LayerTints[TintIndex];
+    SceneLayers.push_back(std::move(NewLayer));
+    SceneLayerFilter.ActiveLayerToken = SceneLayers.back().Token;
+    if (SceneLayerFilter.FilterMode == World::SceneLayerFilterMode::EnabledLayers)
+    {
+        SceneLayerFilter.EnabledLayerTokens.push_back(SceneLayerFilter.ActiveLayerToken);
+    }
+    NotifySceneLayerChange();
+    return SceneLayerFilter.ActiveLayerToken;
+}
+
+std::span<const World::SceneLayerDescriptor> OutlinerPanel::InspectSceneLayers() const noexcept
+{
+    return SceneLayers;
+}
+
+const World::SceneLayerFilterDescriptor& OutlinerPanel::InspectSceneLayerFilter() const noexcept
+{
+    return SceneLayerFilter;
+}
+
+uint32_t OutlinerPanel::QuerySceneLayerAssignmentCount() const noexcept
+{
+    uint32_t Count = 0u;
+    for (const OutlinerSlotToken Token : SelectedTokens)
+    {
+        if (const OutlinerRecordEntry* Entry = FindEntry(Token);
+            Entry != nullptr && !Entry->StableIdentifier.empty())
+        {
+            ++Count;
+        }
+    }
+    return Count;
+}
+
 OutlinerSlotToken OutlinerPanel::DuplicateSlot(OutlinerSlotToken Token)
 {
     const OutlinerRecordEntry* Source = FindEntry(Token);
@@ -433,11 +729,16 @@ OutlinerSlotToken OutlinerPanel::DuplicateSlot(OutlinerSlotToken Token)
 
     OutlinerRecordEntry Copy = *Source;
     Copy.Token               = OutlinerSlotToken{ NextTokenCounter++ };
+    Copy.StableIdentifier    = GenerateStableIdentifier(Copy.Token);
     Copy.Title               = GenerateUniqueTitle(Source->Title);
     Entries.push_back(std::move(Copy));
 
     const OutlinerSlotToken Issued = Entries.back().Token;
     SelectSingle(Issued);
+    if (SceneLayerManagementAvailable && Entries.back().Category == ConstructSlotCategory::Folder)
+    {
+        NotifySceneLayerChange();
+    }
     return Issued;
 }
 
@@ -475,6 +776,11 @@ void OutlinerPanel::ClearAll() noexcept
     ScrollView.Reset();
     DirectiveSheetOpen   = false;
     DragActive         = false;
+    TokenIndexCache.clear();
+    if (SceneLayerManagementAvailable)
+    {
+        NotifySceneLayerChange();
+    }
 }
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -585,7 +891,15 @@ bool OutlinerPanel::AttachToEnclosure(OutlinerSlotToken Token, OutlinerSlotToken
         }
     }
 
+    if (Moving->EnclosingToken == NewEnclosure)
+    {
+        return true;
+    }
     Moving->EnclosingToken = NewEnclosure;
+    if (SceneLayerManagementAvailable)
+    {
+        NotifySceneLayerChange();
+    }
     return true;
 }
 
@@ -635,6 +949,10 @@ bool OutlinerPanel::RepositionRelativeToTarget(
     if (TargetIterator == Entries.end())
     {
         Entries.push_back(std::move(Extracted));
+        if (SceneLayerManagementAvailable)
+        {
+            NotifySceneLayerChange();
+        }
         return true;
     }
 
@@ -643,6 +961,10 @@ bool OutlinerPanel::RepositionRelativeToTarget(
         ++TargetIterator;
     }
     Entries.insert(TargetIterator, std::move(Extracted));
+    if (SceneLayerManagementAvailable)
+    {
+        NotifySceneLayerChange();
+    }
     return true;
 }
 
@@ -850,16 +1172,20 @@ void OutlinerPanel::ConfigureScrollOffset(float OffsetY) noexcept
 
 void OutlinerPanel::OpenConstructDropdown() noexcept
 {
-    ConstructDropdownOpen = true;
-    SettingsDropdownOpen  = false;
-    DirectiveSheetOpen      = false;
+    ConstructDropdownOpen  = true;
+    SettingsDropdownOpen   = false;
+    SceneLayerDropdownOpen = false;
+    EnabledLayerSheetOpen  = false;
+    DirectiveSheetOpen     = false;
 }
 
 void OutlinerPanel::OpenHeaderSettingsDropdown() noexcept
 {
-    SettingsDropdownOpen  = true;
+    SettingsDropdownOpen   = true;
     ConstructDropdownOpen = false;
-    DirectiveSheetOpen      = false;
+    SceneLayerDropdownOpen = false;
+    EnabledLayerSheetOpen  = false;
+    DirectiveSheetOpen    = false;
 }
 
 void OutlinerPanel::OpenDirectiveSheetForSlot(OutlinerSlotToken Token, Point2D AnchorPosition) noexcept
@@ -870,20 +1196,86 @@ void OutlinerPanel::OpenDirectiveSheetForSlot(OutlinerSlotToken Token, Point2D A
     }
     DirectiveTargetToken    = Token;
     DirectiveSheetAnchor    = AnchorPosition;
-    DirectiveSheetOpen      = true;
-    ConstructDropdownOpen = false;
-    SettingsDropdownOpen  = false;
+    DirectiveSheetOpen     = true;
+    ConstructDropdownOpen  = false;
+    SettingsDropdownOpen   = false;
+    SceneLayerDropdownOpen = false;
+    EnabledLayerSheetOpen  = false;
 }
 
 void OutlinerPanel::CloseOverlays() noexcept
 {
-    ConstructDropdownOpen = false;
-    SettingsDropdownOpen  = false;
+    ConstructDropdownOpen   = false;
+    SettingsDropdownOpen    = false;
+    SceneLayerDropdownOpen  = false;
+    EnabledLayerSheetOpen   = false;
     DirectiveSheetOpen      = false;
+}
+
+const World::SceneLayerDescriptor* OutlinerPanel::FindSceneLayer(World::SceneLayerToken Token) const noexcept
+{
+    if (!Token.Valid())
+    {
+        return nullptr;
+    }
+    for (const World::SceneLayerDescriptor& Layer : SceneLayers)
+    {
+        if (Layer.Token == Token && Layer.WorkspaceToken == SceneLayerFilter.WorkspaceToken)
+        {
+            return &Layer;
+        }
+    }
+    return nullptr;
+}
+
+void OutlinerPanel::NotifySceneLayerChange() noexcept
+{
+    if (!SceneLayerChangeCallback)
+    {
+        return;
+    }
+    try
+    {
+        SceneLayerChangeCallback(SceneLayers, SceneLayerFilter);
+    }
+    catch (...)
+    {
+        // Scene-layer state is still valid in memory; persistence callbacks must not break Outliner editing.
+    }
+}
+
+bool OutlinerPanel::MatchesSceneLayerFilter(const OutlinerRecordEntry& Entry) const noexcept
+{
+    if (!SceneLayerManagementAvailable || SceneLayerFilter.FilterMode == World::SceneLayerFilterMode::AllLayers)
+    {
+        return true;
+    }
+    if (!Entry.SceneLayerMembershipToken.Valid() || FindSceneLayer(Entry.SceneLayerMembershipToken) == nullptr)
+    {
+        return false;
+    }
+
+    if (SceneLayerFilter.FilterMode == World::SceneLayerFilterMode::ActiveLayer)
+    {
+        return SceneLayerFilter.ActiveLayerToken.Valid() &&
+               Entry.SceneLayerMembershipToken == SceneLayerFilter.ActiveLayerToken;
+    }
+    if (SceneLayerFilter.FilterMode == World::SceneLayerFilterMode::EnabledLayers)
+    {
+        return std::find(
+                   SceneLayerFilter.EnabledLayerTokens.begin(),
+                   SceneLayerFilter.EnabledLayerTokens.end(),
+                   Entry.SceneLayerMembershipToken) != SceneLayerFilter.EnabledLayerTokens.end();
+    }
+    return true;
 }
 
 bool OutlinerPanel::MatchesActiveFilters(const OutlinerRecordEntry& Entry) const noexcept
 {
+    if (!MatchesSceneLayerFilter(Entry))
+    {
+        return false;
+    }
     const bool EffectiveVisible = QueryEffectiveVisibility(Entry.Token);
     if (VisibilityFilter == OutlinerVisibilityFilter::VisibleOnly && !EffectiveVisible)
     {
@@ -950,7 +1342,9 @@ void OutlinerPanel::AppendVisibleSubtree(
 {
     const bool ForceExpand = (SearchEditor.Length > 0u) ||
                              (VisibilityFilter != OutlinerVisibilityFilter::All) ||
-                             (CategoryFilter != OutlinerCategoryFilter::All);
+                             (CategoryFilter != OutlinerCategoryFilter::All) ||
+                             (SceneLayerManagementAvailable &&
+                              SceneLayerFilter.FilterMode != World::SceneLayerFilterMode::AllLayers);
 
     for (const auto& Entry : Entries)
     {
@@ -998,11 +1392,19 @@ void OutlinerPanel::ExecuteSettingsDirective(OutlinerSettingsDirective Directive
             {
                 Entry.Expanded = true;
             }
+            if (SceneLayerManagementAvailable)
+            {
+                NotifySceneLayerChange();
+            }
             break;
         case OutlinerSettingsDirective::CollapseAll:
             for (auto& Entry : Entries)
             {
                 Entry.Expanded = false;
+            }
+            if (SceneLayerManagementAvailable)
+            {
+                NotifySceneLayerChange();
             }
             break;
         case OutlinerSettingsDirective::ShowAllHidden:
@@ -1051,7 +1453,8 @@ void OutlinerPanel::Render(
 
     PixelSpace& ActiveOverlay = (OverlaySurface != nullptr) ? *OverlaySurface : Surface;
     const Point2D Cursor{ Input.PrimaryPointer.X, Input.PrimaryPointer.Y };
-    const bool    OverlayOpenBefore = ConstructDropdownOpen || SettingsDropdownOpen || DirectiveSheetOpen;
+    const bool    OverlayOpenBefore = ConstructDropdownOpen || SettingsDropdownOpen ||
+                                      SceneLayerDropdownOpen || EnabledLayerSheetOpen || DirectiveSheetOpen;
 
     WorkspaceAppearance::ForwardInputToTextBuffer(SearchEditor, Input, Δt);
     if (Input.EscapePressed)
@@ -1212,8 +1615,117 @@ void OutlinerPanel::Render(
         }
     }
 
+    float SceneLayerToolbarHeight = 0.0f;
+    Rectangle2D ActiveLayerButton{};
+    Rectangle2D EnabledSetButton{};
+    const World::SceneLayerDescriptor* ActiveLayer = nullptr;
+    if (SceneLayerManagementAvailable)
+    {
+        const float InnerX = Bounds.X + 14.0f;
+        const float InnerW = std::max(96.0f, Bounds.Width - 28.0f);
+        const float FirstRowY = HeadingBounds.Bottom() + 4.0f;
+        constexpr float FirstRowH = 28.0f;
+        const float Gap = 6.0f;
+        const float ActiveLayerW = std::max(88.0f, (InnerW - Gap) * 0.50f);
+        const float FilterModeW = std::max(64.0f, InnerW - ActiveLayerW - Gap);
+        ActiveLayerButton = { InnerX, FirstRowY, ActiveLayerW, FirstRowH };
+        const Rectangle2D FilterModeButton{ ActiveLayerButton.Right() + Gap, FirstRowY, FilterModeW, FirstRowH };
+
+        ActiveLayer = FindSceneLayer(SceneLayerFilter.ActiveLayerToken);
+        const std::string ActiveLabel = ActiveLayer != nullptr
+            ? ("Layer · " + ActiveLayer->Title)
+            : "No Scene Layer";
+        const ControlContact ActiveLayerContact = DropdownSelector::ConstructButton(
+            Surface,
+            ActiveLayerButton,
+            ActiveLabel.c_str(),
+            SceneLayerDropdownOpen,
+            Input.PrimaryPointer,
+            1.0f,
+            ControlIcon::LayersSlabs,
+            OptionalTooltip::FromTitled("Active Scene layer", "Choose the assignment target, create a layer, or assign the current selection."));
+        SceneLayerDropdownAnchor = { ActiveLayerButton.X, ActiveLayerButton.Bottom() + 5.0f };
+        if (ActiveLayerContact.Clicked)
+        {
+            SceneLayerDropdownOpen = !SceneLayerDropdownOpen;
+            EnabledLayerSheetOpen  = false;
+            ConstructDropdownOpen = false;
+            SettingsDropdownOpen  = false;
+            DirectiveSheetOpen    = false;
+        }
+
+        static constexpr std::array<const char*, 3u> LayerFilterLabels {{ "All", "One", "Set" }};
+        uint32_t ActiveFilterIndex = static_cast<uint32_t>(SceneLayerFilter.FilterMode);
+        ActiveFilterIndex = std::min<uint32_t>(ActiveFilterIndex, static_cast<uint32_t>(LayerFilterLabels.size() - 1u));
+        uint32_t ChosenFilterIndex = ActiveFilterIndex;
+        const ControlContact FilterContact = CapsuleButton::ConstructSegmented(
+            Surface,
+            FilterModeButton,
+            LayerFilterLabels.data(),
+            static_cast<uint32_t>(LayerFilterLabels.size()),
+            ActiveFilterIndex,
+            Input.PrimaryPointer,
+            ChosenFilterIndex);
+        if (FilterContact.Clicked && ChosenFilterIndex < LayerFilterLabels.size())
+        {
+            ConfigureSceneLayerFilterMode(static_cast<World::SceneLayerFilterMode>(ChosenFilterIndex));
+        }
+
+        const float SecondRowY = FirstRowY + FirstRowH + Gap;
+        const float SecondRowH = 27.0f;
+        const float NewLayerW = std::max(58.0f, InnerW * 0.28f);
+        const float EnabledSetW = std::max(58.0f, InnerW * 0.27f);
+        const Rectangle2D NewLayerButton{ InnerX, SecondRowY, NewLayerW, SecondRowH };
+        EnabledSetButton = { NewLayerButton.Right() + Gap, SecondRowY, EnabledSetW, SecondRowH };
+        const Rectangle2D AssignButton{ EnabledSetButton.Right() + Gap, SecondRowY,
+            std::max(48.0f, Bounds.Right() - 14.0f - (EnabledSetButton.Right() + Gap)), SecondRowH };
+
+        const ButtonDescriptor NewLayerDescriptor{
+            "+ Layer", ButtonTone::Secondary, 10.0f, 5.0f, false, {},
+            OptionalTooltip::FromTitled("Create Scene layer", "Add a persistent object/group-level Scene layer.") };
+        if (CapsuleButton::Construct(Surface, NewLayerButton, NewLayerDescriptor, Input.PrimaryPointer).Clicked)
+        {
+            (void)ConstructSceneLayer();
+        }
+
+        char EnabledCaption[48]{};
+        std::snprintf(EnabledCaption, sizeof(EnabledCaption), "Set %zu", SceneLayerFilter.EnabledLayerTokens.size());
+        const ButtonDescriptor EnabledSetDescriptor{
+            EnabledCaption, ButtonTone::Secondary, 10.0f, 4.0f, false, {},
+            OptionalTooltip::FromTitled("Manage enabled layers", "Toggle any number of Scene layers in the union filter.") };
+        const ControlContact EnabledSetContact = CapsuleButton::Construct(
+            Surface, EnabledSetButton, EnabledSetDescriptor, Input.PrimaryPointer);
+        EnabledLayerSheetAnchor = { EnabledSetButton.X, EnabledSetButton.Bottom() + 5.0f };
+        if (EnabledSetContact.Clicked)
+        {
+            EnabledLayerSheetOpen  = !EnabledLayerSheetOpen;
+            SceneLayerDropdownOpen = false;
+            ConstructDropdownOpen = false;
+            SettingsDropdownOpen  = false;
+            DirectiveSheetOpen    = false;
+        }
+
+        const uint32_t AssignableSelectionCount = QuerySceneLayerAssignmentCount();
+        char AssignCaption[48]{};
+        std::snprintf(AssignCaption, sizeof(AssignCaption), "Assign %u", AssignableSelectionCount);
+        const ButtonDescriptor AssignDescriptor{
+            AssignCaption,
+            ButtonTone::Primary,
+            10.0f,
+            5.0f,
+            ActiveLayer == nullptr || AssignableSelectionCount == 0u,
+            {},
+            OptionalTooltip::FromTitled("Assign selection", "Assign selected Outliner objects or groups to the active Scene layer.") };
+        if (CapsuleButton::Construct(Surface, AssignButton, AssignDescriptor, Input.PrimaryPointer).Clicked)
+        {
+            AssignSelectionToActiveSceneLayer();
+        }
+
+        SceneLayerToolbarHeight = SecondRowY + SecondRowH - HeadingBounds.Bottom() + 4.0f;
+    }
+
     // 2. Visible / Hidden stats tiles (.stats: 64px height, 20px radius)
-    const float       StatsY     = HeadingBounds.Bottom();
+    const float       StatsY     = HeadingBounds.Bottom() + SceneLayerToolbarHeight;
     const float       StatsTileW = std::max(40.0f, (Bounds.Width - 28.0f - 8.0f) * 0.5f);
     const Rectangle2D VisibleTile{ Bounds.X + 14.0f, StatsY, StatsTileW, 64.0f };
     const Rectangle2D HiddenTile{ VisibleTile.Right() + 8.0f, StatsY, StatsTileW, 64.0f };
@@ -1589,6 +2101,10 @@ void OutlinerPanel::Render(
                 {
                     Entry->Expanded         = !Entry->Expanded;
                     ConsumedDisclosureClick = true;
+                    if (SceneLayerManagementAvailable && Entry->Category == ConstructSlotCategory::Folder)
+                    {
+                        NotifySceneLayerChange();
+                    }
                 }
             }
 
@@ -1989,6 +2505,166 @@ void OutlinerPanel::Render(
         else if (OverlayOpenBefore && Input.PrimaryPointer.Pressed && !Sheet.Contains(Cursor) && !SettingsButton.Contains(Cursor))
         {
             SettingsDropdownOpen = false;
+        }
+    }
+
+    if (SceneLayerDropdownOpen)
+    {
+        std::vector<DropdownDirectiveEntry> LayerRows{};
+        const uint32_t WorkspaceLayerCount = static_cast<uint32_t>(std::count_if(
+            SceneLayers.begin(), SceneLayers.end(), [&](const World::SceneLayerDescriptor& Layer)
+            {
+                return Layer.WorkspaceToken == SceneLayerFilter.WorkspaceToken;
+            }));
+        LayerRows.reserve(static_cast<std::size_t>(WorkspaceLayerCount) + 3u);
+        LayerRows.push_back({ "SCENE LAYERS", "", {}, ControlIcon::Count, false, false, false, true });
+        for (const World::SceneLayerDescriptor& Layer : SceneLayers)
+        {
+            if (Layer.WorkspaceToken != SceneLayerFilter.WorkspaceToken)
+            {
+                continue;
+            }
+            DropdownDirectiveEntry Row{};
+            Row.Label        = Layer.Title.c_str();
+            Row.LeadingTint  = ColorRgba{
+                static_cast<uint8_t>((Layer.TintRgba >> 24u) & 0xFFu),
+                static_cast<uint8_t>((Layer.TintRgba >> 16u) & 0xFFu),
+                static_cast<uint8_t>((Layer.TintRgba >> 8u) & 0xFFu),
+                static_cast<uint8_t>(Layer.TintRgba & 0xFFu),
+            };
+            Row.Selected     = Layer.Token == SceneLayerFilter.ActiveLayerToken;
+            LayerRows.push_back(Row);
+        }
+        LayerRows.push_back({ "Create Scene Layer", "", {}, ControlIcon::Count, false, false, true, false });
+        LayerRows.push_back({
+            "Assign selection to active",
+            "",
+            {},
+            ControlIcon::Count,
+            false,
+            false,
+            false,
+            false,
+            ActiveLayer == nullptr || QuerySceneLayerAssignmentCount() == 0u,
+            "Select at least one persistent Outliner object or group and choose an active layer." });
+
+        const float SheetW = std::max(160.0f, std::min(260.0f, Bounds.Width - 16.0f));
+        const Rectangle2D SheetSizing = DropdownSelector::QueryDirectiveSheetBounds(
+            { 0.0f, 0.0f }, SheetW, LayerRows);
+        const float SheetX = std::clamp(
+            SceneLayerDropdownAnchor.X,
+            Bounds.X + 8.0f,
+            std::max(Bounds.X + 8.0f, Bounds.Right() - SheetW - 8.0f));
+        const float SheetY = (SceneLayerDropdownAnchor.Y + SheetSizing.Height <= Bounds.Bottom() - 8.0f)
+            ? SceneLayerDropdownAnchor.Y
+            : std::max(Bounds.Y + 8.0f, Bounds.Bottom() - SheetSizing.Height - 8.0f);
+        const Rectangle2D Sheet{ SheetX, SheetY, SheetW, SheetSizing.Height };
+        int32_t ChosenRow = -1;
+        if (DropdownSelector::ConstructDirectiveSheet(ActiveOverlay, Sheet, LayerRows, Input.PrimaryPointer, ChosenRow).Clicked)
+        {
+            if (ChosenRow >= 1 && ChosenRow <= static_cast<int32_t>(WorkspaceLayerCount))
+            {
+                std::size_t LayerOrdinal = static_cast<std::size_t>(ChosenRow - 1);
+                for (const World::SceneLayerDescriptor& Layer : SceneLayers)
+                {
+                    if (Layer.WorkspaceToken != SceneLayerFilter.WorkspaceToken)
+                    {
+                        continue;
+                    }
+                    if (LayerOrdinal-- == 0u)
+                    {
+                        ConfigureActiveSceneLayer(Layer.Token);
+                        break;
+                    }
+                }
+                SceneLayerDropdownOpen = false;
+            }
+            else if (ChosenRow == static_cast<int32_t>(WorkspaceLayerCount) + 1)
+            {
+                (void)ConstructSceneLayer();
+                SceneLayerDropdownOpen = false;
+            }
+            else if (ChosenRow == static_cast<int32_t>(WorkspaceLayerCount) + 2)
+            {
+                AssignSelectionToActiveSceneLayer();
+                SceneLayerDropdownOpen = false;
+            }
+        }
+        else if (OverlayOpenBefore && Input.PrimaryPointer.Pressed &&
+                 !Sheet.Contains(Cursor) && !ActiveLayerButton.Contains(Cursor))
+        {
+            SceneLayerDropdownOpen = false;
+        }
+    }
+
+    if (EnabledLayerSheetOpen)
+    {
+        std::vector<DropdownDirectiveEntry> EnabledRows{};
+        const uint32_t WorkspaceLayerCount = static_cast<uint32_t>(std::count_if(
+            SceneLayers.begin(), SceneLayers.end(), [&](const World::SceneLayerDescriptor& Layer)
+            {
+                return Layer.WorkspaceToken == SceneLayerFilter.WorkspaceToken;
+            }));
+        EnabledRows.reserve(static_cast<std::size_t>(WorkspaceLayerCount) + 1u);
+        EnabledRows.push_back({ "ENABLED SCENE LAYERS", "MULTI-SELECT", {}, ControlIcon::Count, false, false, false, true });
+        for (const World::SceneLayerDescriptor& Layer : SceneLayers)
+        {
+            if (Layer.WorkspaceToken != SceneLayerFilter.WorkspaceToken)
+            {
+                continue;
+            }
+            DropdownDirectiveEntry Row{};
+            Row.Label = Layer.Title.c_str();
+            Row.LeadingTint = ColorRgba{
+                static_cast<uint8_t>((Layer.TintRgba >> 24u) & 0xFFu),
+                static_cast<uint8_t>((Layer.TintRgba >> 16u) & 0xFFu),
+                static_cast<uint8_t>((Layer.TintRgba >> 8u) & 0xFFu),
+                static_cast<uint8_t>(Layer.TintRgba & 0xFFu),
+            };
+            Row.Selected = std::find(
+                SceneLayerFilter.EnabledLayerTokens.begin(),
+                SceneLayerFilter.EnabledLayerTokens.end(),
+                Layer.Token) != SceneLayerFilter.EnabledLayerTokens.end();
+            EnabledRows.push_back(Row);
+        }
+
+        const float SheetW = std::max(160.0f, std::min(260.0f, Bounds.Width - 16.0f));
+        const Rectangle2D SheetSizing = DropdownSelector::QueryDirectiveSheetBounds(
+            { 0.0f, 0.0f }, SheetW, EnabledRows);
+        const float SheetX = std::clamp(
+            EnabledLayerSheetAnchor.X,
+            Bounds.X + 8.0f,
+            std::max(Bounds.X + 8.0f, Bounds.Right() - SheetW - 8.0f));
+        const float SheetY = (EnabledLayerSheetAnchor.Y + SheetSizing.Height <= Bounds.Bottom() - 8.0f)
+            ? EnabledLayerSheetAnchor.Y
+            : std::max(Bounds.Y + 8.0f, Bounds.Bottom() - SheetSizing.Height - 8.0f);
+        const Rectangle2D Sheet{ SheetX, SheetY, SheetW, SheetSizing.Height };
+        int32_t ChosenRow = -1;
+        if (DropdownSelector::ConstructDirectiveSheet(ActiveOverlay, Sheet, EnabledRows, Input.PrimaryPointer, ChosenRow).Clicked &&
+            ChosenRow > 0 && ChosenRow <= static_cast<int32_t>(WorkspaceLayerCount))
+        {
+            std::size_t LayerOrdinal = static_cast<std::size_t>(ChosenRow - 1);
+            for (const World::SceneLayerDescriptor& Layer : SceneLayers)
+            {
+                if (Layer.WorkspaceToken != SceneLayerFilter.WorkspaceToken)
+                {
+                    continue;
+                }
+                if (LayerOrdinal-- == 0u)
+                {
+                    const bool Enabled = std::find(
+                        SceneLayerFilter.EnabledLayerTokens.begin(),
+                        SceneLayerFilter.EnabledLayerTokens.end(),
+                        Layer.Token) != SceneLayerFilter.EnabledLayerTokens.end();
+                    ConfigureSceneLayerEnabled(Layer.Token, !Enabled);
+                    break;
+                }
+            }
+        }
+        else if (OverlayOpenBefore && Input.PrimaryPointer.Pressed && !Sheet.Contains(Cursor) &&
+                 !EnabledSetButton.Contains(Cursor))
+        {
+            EnabledLayerSheetOpen = false;
         }
     }
 
@@ -2413,6 +3089,21 @@ void OutlinerPanel::PresentInImGuiPane(double Δt, float ScaleFactor)
     Sig = RetainedCanvasCache::MixHash(Sig, static_cast<uint64_t>(TitleVariant));
     Sig = RetainedCanvasCache::MixHash(Sig, static_cast<uint64_t>(VisibilityFilter));
     Sig = RetainedCanvasCache::MixHash(Sig, static_cast<uint64_t>(CategoryFilter));
+    Sig = RetainedCanvasCache::MixHash(Sig, SceneLayerManagementAvailable ? 1ull : 0ull);
+    Sig = RetainedCanvasCache::MixHash(Sig, static_cast<uint64_t>(SceneLayerFilter.FilterMode));
+    Sig = RetainedCanvasCache::MixHash(Sig, SceneLayerFilter.WorkspaceToken.Identifier);
+    Sig = RetainedCanvasCache::MixHash(Sig, SceneLayerFilter.ActiveLayerToken.Identifier);
+    for (const World::SceneLayerToken Token : SceneLayerFilter.EnabledLayerTokens)
+    {
+        Sig = RetainedCanvasCache::MixHash(Sig, Token.Identifier);
+    }
+    for (const World::SceneLayerDescriptor& Layer : SceneLayers)
+    {
+        Sig = RetainedCanvasCache::MixHash(Sig, Layer.Token.Identifier);
+        Sig = RetainedCanvasCache::MixHash(Sig, Layer.WorkspaceToken.Identifier);
+        Sig = RetainedCanvasCache::MixHash(Sig, Layer.TintRgba);
+        Sig = MixString(Sig, Layer.Title);
+    }
     Sig = RetainedCanvasCache::MixHash(Sig, FilterStripOpen ? 1ull : 0ull);
     Sig = RetainedCanvasCache::MixHash(Sig, static_cast<uint64_t>(std::llround(ScrollView.QueryDisplayOffset() * 4.0f)));
     Sig = RetainedCanvasCache::MixHash(Sig, static_cast<uint64_t>(std::llround(ScrollView.QueryTargetOffset() * 4.0f)));
@@ -2439,6 +3130,8 @@ void OutlinerPanel::PresentInImGuiPane(double Δt, float ScaleFactor)
             (Rec.CastShadows ? 16ull : 0ull) |
             (static_cast<uint64_t>(Rec.Category) << 5u);
         Sig = RetainedCanvasCache::MixHash(Sig, Bits);
+        Sig = RetainedCanvasCache::MixHash(Sig, Rec.SceneLayerMembershipToken.Identifier);
+        Sig = MixString(Sig, Rec.StableIdentifier);
         Sig = RetainedCanvasCache::MixHash(Sig, static_cast<uint64_t>(Rec.IconTileIndex));
         Sig = MixString(Sig, Rec.Title);
         Sig = MixString(Sig, Rec.Subtitle);
@@ -2468,6 +3161,8 @@ void OutlinerPanel::PresentInImGuiPane(double Δt, float ScaleFactor)
         (ImGui::IsMouseDown(0) && (PointerActiveInPane || DragActive || PressedRowToken.Valid())) ||
         ConstructDropdownOpen ||
         SettingsDropdownOpen ||
+        SceneLayerDropdownOpen ||
+        EnabledLayerSheetOpen ||
         DirectiveSheetOpen ||
         DragActive ||
         PressedRowToken.Valid() ||

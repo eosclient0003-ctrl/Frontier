@@ -39,6 +39,7 @@ public:
 
     void AttachRenderer(FractureViewportRenderer* TargetRenderer) noexcept;
     void ConfigureWorkspaceSwitchCallback(WorkspaceSwitchCallback Callback);
+    void ConfigureWorkspaceOptionCount(uint32_t Count) noexcept { WorkspaceOptionCount = (Count >= 3u) ? 3u : 2u; }
     void InvalidateRenderCache() noexcept;
     [[nodiscard]] bool QueryDragCaptureActive() const noexcept { return OrbitDragging || ExplodeSliderDrag || WorkspaceDropdownOpen; }
 
@@ -62,6 +63,7 @@ private:
     bool                      WorkspaceDropdownOpen       = false;
     Rectangle2D               WorkspaceButtonBounds       {};
     WorkspaceSwitchCallback   WorkspaceSelectionCallback {};
+    uint32_t                  WorkspaceOptionCount = 2u;
     float                     LastDragX         = 0.0f;
     float                     LastDragY         = 0.0f;
     bool                      ExplodeSliderDrag = false;

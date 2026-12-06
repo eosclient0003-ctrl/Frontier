@@ -223,6 +223,18 @@ void PresentHostWindowImGuiDockRegion(
                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
             const ImGuiID ActiveDockRegionId = ImGui::GetWindowDockID();
+            if (Entry.Placement == DockPlacementDirection::CenterSplitRight && Entry.SplitRatioChanged)
+            {
+                ImGuiWindow* ActiveWindow = ImGui::GetCurrentWindow();
+                ImGuiDockNode* DockNode = (ActiveWindow != nullptr) ? ActiveWindow->DockNode : nullptr;
+                ImGuiDockNode* ParentNode = (DockNode != nullptr) ? DockNode->ParentNode : nullptr;
+                if (DockNode != nullptr && ParentNode != nullptr &&
+                    ParentNode->SplitAxis == ImGuiAxis_X && ParentNode->ChildNodes[1] == DockNode &&
+                    ParentNode->Size.x > 1.0f)
+                {
+                    Entry.SplitRatioChanged(DockNode->Size.x / ParentNode->Size.x);
+                }
+            }
             if (ActiveDockRegionId != 0 &&
                 QueryPaneDirectiveEnabled(Entry.Directives, PaneDirectiveMask::EnableTrailingAddButton))
             {

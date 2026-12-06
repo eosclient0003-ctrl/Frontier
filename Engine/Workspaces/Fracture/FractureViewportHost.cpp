@@ -259,7 +259,10 @@ void FractureViewportHost::Render(
     const char* ActiveSourceTitle = Session.UsesExternalSourceNetwork
         ? Session.SourceGeometryLabel.c_str()
         : ActivePrim.Title;
-    static constexpr std::array<const char*, 2u> WorkspaceOptions {{ "Scene", "Fracture" }};
+    static constexpr std::array<const char*, 3u> WorkspaceOptions {{ "Scene", "Fracture", "UV" }};
+    const uint32_t AvailableWorkspaceCount = std::min(
+        WorkspaceOptionCount,
+        static_cast<uint32_t>(WorkspaceOptions.size()));
 
     // 1. Port-8091 2-Row Viewport Bar (vp-bar)
     const float Row1Y = Bounds.Y + 4.0f;
@@ -279,7 +282,7 @@ void FractureViewportHost::Render(
                     PointerInput,
                     1.0f,
                     ControlIcon::Count,
-                    OptionalTooltip::FromTitled("Workspace", "Switch between the Scene and Fracture workspaces.")).Pressed)
+                    OptionalTooltip::FromTitled("Workspace", "Switch between the Scene, Fracture, and UV workspaces.")).Pressed)
             {
                 WorkspaceDropdownOpen = !WorkspaceDropdownOpen;
                 if (WorkspaceDropdownOpen)
@@ -878,17 +881,17 @@ void FractureViewportHost::Render(
     if (WorkspaceDropdownOpen && WorkspaceSelectionCallback)
     {
         const Rectangle2D WorkspaceSheetBounds = DropdownSelector::QuerySheetBounds(
-            Surface, WorkspaceButtonBounds, WorkspaceOptions.data(), static_cast<uint32_t>(WorkspaceOptions.size()));
+            Surface, WorkspaceButtonBounds, WorkspaceOptions.data(), AvailableWorkspaceCount);
         uint32_t ChosenWorkspace = 1u;
         const ControlContact Choice = DropdownSelector::ConstructOptionSheet(
             Surface,
             WorkspaceButtonBounds,
             WorkspaceOptions.data(),
-            static_cast<uint32_t>(WorkspaceOptions.size()),
+            AvailableWorkspaceCount,
             1u,
             PointerInput,
             ChosenWorkspace);
-        if (Choice.Clicked && ChosenWorkspace < WorkspaceOptions.size())
+        if (Choice.Clicked && ChosenWorkspace < AvailableWorkspaceCount)
         {
             WorkspaceDropdownOpen = false;
             WorkspaceSelectionCallback(ChosenWorkspace);

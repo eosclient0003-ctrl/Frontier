@@ -2869,7 +2869,8 @@ void ViewportPanel::Render(
     const float ToolbarRight = Bounds.Right() - 12.0f;
     const float HeadingY     = Bounds.Y;
 
-    static constexpr std::array<const char*, 2u> WorkspaceOptions {{ "Scene", "Fracture" }};
+    static constexpr std::array<const char*, 3u> WorkspaceOptions {{ "Scene", "Fracture", "UV" }};
+    const uint32_t AvailableWorkspaceCount = std::min(WorkspaceOptionCount, static_cast<uint32_t>(WorkspaceOptions.size()));
     float SceneIdentityLeft = ToolbarLeft;
     WorkspaceButtonBounds = {};
     if (WorkspaceSelectionCallback)
@@ -2888,7 +2889,7 @@ void ViewportPanel::Render(
                 WorkspacePointer,
                 1.0f,
                 ControlIcon::Count,
-                OptionalTooltip::FromTitled("Workspace", "Switch between the Scene and Fracture workspaces.")).Pressed)
+                OptionalTooltip::FromTitled("Workspace", "Switch between the Scene, Fracture, and UV workspaces.")).Pressed)
         {
             WorkspaceDropdownOpen = !WorkspaceDropdownOpen;
             if (WorkspaceDropdownOpen)
@@ -3530,17 +3531,17 @@ void ViewportPanel::Render(
     if (WorkspaceDropdownOpen && WorkspaceSelectionCallback)
     {
         const Rectangle2D WorkspaceSheetBounds = DropdownSelector::QuerySheetBounds(
-            ActiveOverlay, WorkspaceButtonBounds, WorkspaceOptions.data(), static_cast<uint32_t>(WorkspaceOptions.size()));
+            ActiveOverlay, WorkspaceButtonBounds, WorkspaceOptions.data(), AvailableWorkspaceCount);
         uint32_t ChosenWorkspace = 0u;
         const ControlContact Choice = DropdownSelector::ConstructOptionSheet(
             ActiveOverlay,
             WorkspaceButtonBounds,
             WorkspaceOptions.data(),
-            static_cast<uint32_t>(WorkspaceOptions.size()),
+            AvailableWorkspaceCount,
             0u,
             IncomingInput.PrimaryPointer,
             ChosenWorkspace);
-        if (Choice.Clicked && ChosenWorkspace < WorkspaceOptions.size())
+        if (Choice.Clicked && ChosenWorkspace < AvailableWorkspaceCount)
         {
             WorkspaceDropdownOpen = false;
             WorkspaceSelectionCallback(ChosenWorkspace);

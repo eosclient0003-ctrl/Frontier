@@ -53,11 +53,17 @@
 namespace Frontier::GeometricRaster
 {
 class ImGuiOverlayRasterization;
+class UVWorkspaceRasterizer;
 }
 
 namespace Frontier
 {
 class ThumbnailSheetRepository;
+}
+
+namespace Frontier::Workspaces
+{
+class UVWorkspaceHost;
 }
 
 namespace Frontier::Workspaces::Fracture
@@ -74,6 +80,7 @@ enum class EditorAuthoringWorkspace : uint8_t
 {
     Scene    = 0u,
     Fracture = 1u,
+    UV       = 2u,
 };
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -134,7 +141,12 @@ public:
 
     [[nodiscard]] bool Initialize(const EditorStartupConfiguration& Configuration = {}) noexcept;
     [[nodiscard]] bool ActivateAuthoringWorkspace(EditorAuthoringWorkspace Workspace);
+    [[nodiscard]] bool IntakeActiveUVWorkspaceFileDrop(
+        const std::filesystem::path& DroppedPath,
+        std::string&                 OutDiagnostic);
     [[nodiscard]] EditorAuthoringWorkspace QueryActiveAuthoringWorkspace() const noexcept { return ActiveAuthoringWorkspace; }
+    [[nodiscard]] bool QueryUVWorkspaceReady() const noexcept { return UVWorkspaceGpuReady; }
+    [[nodiscard]] Workspaces::UVWorkspaceHost* AccessUVWorkspaceHost() noexcept { return UVWorkspaceHostPtr.get(); }
     [[nodiscard]] bool AttachVulkanGizmoOverlay(
         GeometricRaster::VulkanInterchange* BoundDevice,
         const std::filesystem::path&        CompiledShaderDirectory);
@@ -226,7 +238,10 @@ private:
     };
 
     void PopulateWorldSceneSession(uint32_t RenderWidthPx, uint32_t RenderHeightPx);
+    void ConfigureSceneLayerPersistenceBridge(OutlinerPanel& Outliner);
     [[nodiscard]] bool EnsureFractureWorkspaceReady();
+    [[nodiscard]] bool EnsureUVWorkspaceReady();
+    void TeardownUVWorkspace() noexcept;
     [[nodiscard]] bool AttachSelectedSceneGeometryToFracture(std::string& OutDiagnostic);
     void ConfigureSceneContentBrowserActivationCallback();
     void PresentFractureOutlinerInImGui();
@@ -278,6 +293,8 @@ private:
     LifecycleSequence                          EditorSequence         {};     // [-]     - Registered GPU .slang overlay & editor hooks
     std::unique_ptr<GeometricRaster::ShowcaseWorldSceneBundle>       ShowcaseBundle       {}; // [-] - Mounted default world scene & Outliner tokens
     std::unique_ptr<::Frontier::Workspaces::Fracture::FractureWorkspaceHost> FractureWorkspaceHostPtr {}; // [-] - Lazily mounted integrated Fracture authoring host
+    std::unique_ptr<::Frontier::Workspaces::UVWorkspaceHost>         UVWorkspaceHostPtr    {}; // [-] - Persistent integrated UV panels/session
+    std::unique_ptr<GeometricRaster::UVWorkspaceRasterizer>          UVWorkspaceRasterizerPtr {}; // [-] - Editor-owned UV GPU raster resources
     WorldEnvironmentRegistry                                         EnvironmentRegistry  {}; // [-] - Authoritative Environment Outliner & WorldScene registry
     World::WorldInstanceRegister                                     WorldRegister        {}; // [-] - Contiguous SoA world instance register
     World::WorldSceneSyncBridge                                      SceneSyncBridge      {}; // [-] - O(rebuilt) transform & atmosphere sync bridge
@@ -425,6 +442,7 @@ private:
     bool                                       TimingLogInitialized   = false;
     uint64_t                                   TimingFrameCounter     = 0ull;
     EditorAuthoringWorkspace                   ActiveAuthoringWorkspace = EditorAuthoringWorkspace::Scene; // [-] - Integrated editor workspace (Scene is default)
+    bool                                       UVWorkspaceGpuReady = false; // [-] - UV host owns valid device-bound raster resources
     bool                                       SceneSimulationPausedForWorkspace = false;
     bool                                       ScenePhysicsPausedForWorkspace    = false;
     bool                                       Initialized            = false;// [-]     - True between Initialize and Finalize

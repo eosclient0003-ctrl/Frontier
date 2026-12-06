@@ -228,7 +228,11 @@ void UVViewportHost::Render(
     }
 
     SynchronizeProjectionPolicy();
-    Session->AdvanceWorkspaceCamera(static_cast<float>(Δt));
+    // 💡 The dedicated 2D pane shares camera state with 3D but must not advance its kinematics.
+    if (HostRole != UVViewportHostMode::Dedicated2D)
+    {
+        Session->AdvanceWorkspaceCamera(static_cast<float>(Δt));
+    }
     RefreshCachedIslandCount();
 
     const Point2D Cursor  { Input.PrimaryPointer.X, Input.PrimaryPointer.Y };

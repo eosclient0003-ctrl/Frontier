@@ -13,6 +13,7 @@
 #include "Engine/Components/Controls/TextInputField.h"
 #include "Engine/Components/Panes/WorkspaceAppearance.h"
 #include "Engine/Components/RetainedCanvasCache.h"
+#include "Engine/World/SceneLayerTypes.h"
 
 #include <cstdint>
 #include <functional>
@@ -101,6 +102,8 @@ struct OutlinerRecordEntry
 {
     OutlinerSlotToken    Token             {};                                         // [id] - Unique slot token
     OutlinerSlotToken    EnclosingToken    {};                                         // [id] - Enclosing slot token (0 = root)
+    std::string          StableIdentifier  {};                                         // [-]  - Persistent Scene row identity when available
+    World::SceneLayerToken SceneLayerMembershipToken {};                              // [id] - Typed Scene-layer assignment
     ConstructSlotCategory Category          = ConstructSlotCategory::GeometryVolume; // [-]  - Slot visual category
     std::string          Title             {};                                         // [-]  - Display name in tree and inspector
     std::string          CategoryLabel     {};                                         // [-]  - Inspector domain category label
@@ -191,6 +194,22 @@ public:
     void ConfigureQueryUndoAvailableCallback(std::function<bool()> Callback) noexcept;
     void ConfigureClipboardCopyCallback(std::function<void(std::string_view)> Callback) noexcept;
     void ConfigureDirectConstructCallback(std::function<void(std::string_view)> Callback) noexcept;
+    void ConfigureSceneLayerCollection(
+        std::span<const World::SceneLayerDescriptor> Layers,
+        const World::SceneLayerFilterDescriptor& Filter);
+    void ConfigureSceneLayerChangeCallback(
+        std::function<void(
+            std::span<const World::SceneLayerDescriptor>,
+            const World::SceneLayerFilterDescriptor&)> Callback);
+    void NotifySceneLayerMetadataChanged() noexcept;
+    void ConfigureSceneLayerFilterMode(World::SceneLayerFilterMode Mode);
+    void ConfigureActiveSceneLayer(World::SceneLayerToken Token);
+    void ConfigureSceneLayerEnabled(World::SceneLayerToken Token, bool Enabled);
+    void AssignSelectionToActiveSceneLayer() noexcept;
+    [[nodiscard]] World::SceneLayerToken ConstructSceneLayer(std::string_view Title = {});
+    [[nodiscard]] std::span<const World::SceneLayerDescriptor> InspectSceneLayers() const noexcept;
+    [[nodiscard]] const World::SceneLayerFilterDescriptor& InspectSceneLayerFilter() const noexcept;
+    [[nodiscard]] uint32_t QuerySceneLayerAssignmentCount() const noexcept;
 
     bool AttachToEnclosure(OutlinerSlotToken Token, OutlinerSlotToken NewEnclosure) noexcept;
     bool RepositionRelativeToTarget(
@@ -253,7 +272,11 @@ public:
 private:
     [[nodiscard]] bool              ContainsNestedSlot(OutlinerSlotToken PotentialEnclosure, OutlinerSlotToken Candidate) const noexcept;
     [[nodiscard]] bool              MatchesActiveFilters(const OutlinerRecordEntry& Entry) const noexcept;
+    [[nodiscard]] bool              MatchesSceneLayerFilter(const OutlinerRecordEntry& Entry) const noexcept;
     [[nodiscard]] bool              SubtreeMatchesFilters(OutlinerSlotToken Token) const noexcept;
+    [[nodiscard]] const World::SceneLayerDescriptor* FindSceneLayer(World::SceneLayerToken Token) const noexcept;
+    void NotifySceneLayerChange() noexcept;
+    [[nodiscard]] std::string GenerateStableIdentifier(OutlinerSlotToken Token) const;
     void                            AppendVisibleSubtree(
         OutlinerSlotToken                Enclosure,
         uint32_t                         Depth,
@@ -268,6 +291,12 @@ private:
     std::vector<OutlinerSlotToken>         SelectedTokens          {};                                    // [id]  - Active multi-selection set
     OutlinerSlotToken                      SelectionAnchor         {};                                    // [id]  - Shift-range anchor slot
     uint32_t                               NextTokenCounter        = 1u;                                  // [id]  - Monotonic token generator
+    std::vector<World::SceneLayerDescriptor> SceneLayers           {};                                    // [-]   - Persistent typed Scene-layer definitions
+    World::SceneLayerFilterDescriptor      SceneLayerFilter        {};                                    // [-]   - Active and multi-enabled Scene-layer filter
+    bool                                   SceneLayerManagementAvailable = false;                         // [-] - Scene workspace has layer controls enabled
+    std::function<void(
+        std::span<const World::SceneLayerDescriptor>,
+        const World::SceneLayerFilterDescriptor&)> SceneLayerChangeCallback {};                           // [-] - Scene-layer persistence callback
 
     TextEditBuffer                         SearchEditor            {};                                    // [-]   - Live search text buffer
     OutlinerVisibilityFilter               VisibilityFilter        = OutlinerVisibilityFilter::All;       // [-]   - Active Visible/Hidden filter
@@ -278,6 +307,10 @@ private:
     bool                                   ConstructDropdownOpen   = false;                               // [-]   - "+" construct dropdown open
     Point2D                                ConstructDropdownAnchor {};                                    // [px]  - Construct dropdown top-right
     bool                                   SettingsDropdownOpen    = false;                               // [-]   - Header settings dropdown open
+    bool                                   SceneLayerDropdownOpen = false;                                // [-]   - Active Scene-layer selection sheet open
+    Point2D                                SceneLayerDropdownAnchor {};                                   // [px]  - Active layer sheet anchor
+    bool                                   EnabledLayerSheetOpen = false;                                 // [-]   - Multi-enabled Scene-layer sheet open
+    Point2D                                EnabledLayerSheetAnchor {};                                    // [px]  - Multi-enabled layer sheet anchor
     Point2D                                SettingsDropdownAnchor  {};                                    // [px]  - Settings dropdown top-right
     bool                                   DirectiveSheetOpen        = false;                               // [-]   - Right-click directive sheet open
     OutlinerSlotToken                      DirectiveTargetToken      {};                                    // [id]  - Slot targeted by directive sheet

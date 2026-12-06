@@ -23,8 +23,9 @@ void WorkspaceConfiguration::ConfigureUVPreferences(const UVWorkspacePreferences
     UVPreferences = Preferences;
     UVPreferences.DefaultTileResolutionPx = std::clamp(UVPreferences.DefaultTileResolutionPx, 256u, 16384u);
     UVPreferences.IslandMarginPixels      = std::min(UVPreferences.IslandMarginPixels, 256u);
-    UVPreferences.SplitRatioNormalized    = std::clamp(UVPreferences.SplitRatioNormalized, 0.15f, 0.85f);
-    UVPreferences.LeftOutlinerWidthPx     = std::clamp(UVPreferences.LeftOutlinerWidthPx, 220.0f, 560.0f);
+    UVPreferences.SplitRatioNormalized            = std::clamp(UVPreferences.SplitRatioNormalized, 0.15f, 0.85f);
+    UVPreferences.CentralDockSplitRatioNormalized = std::clamp(UVPreferences.CentralDockSplitRatioNormalized, 0.10f, 0.85f);
+    UVPreferences.LeftOutlinerWidthPx             = std::clamp(UVPreferences.LeftOutlinerWidthPx, 220.0f, 560.0f);
     UVPreferences.RightInspectorWidthPx   = std::clamp(UVPreferences.RightInspectorWidthPx, 240.0f, 620.0f);
     UVPreferences.TargetTexelDensity      = std::clamp(UVPreferences.TargetTexelDensity, 1.0f, 16384.0f);
 }

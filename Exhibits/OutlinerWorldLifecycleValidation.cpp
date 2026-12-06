@@ -24,9 +24,11 @@
 #include "Engine/World/CategoryInstances.h"
 #include "Engine/World/WorldInstanceRegister.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -154,7 +156,7 @@ void ValidateGate1_AutoSpaceZeroPhantoms()
 
     EnvRegistry.Reset();
     Bridge.Unbind();
-    std::cout << "[Gate 1/4] AutoSpace MainWorld.WorldSpace zero-phantom check : PASS\n";
+    std::cout << "[Gate 1/5] AutoSpace MainWorld.WorldSpace zero-phantom check : PASS\n";
 }
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -227,7 +229,7 @@ void ValidateGate2_RaiiConstructorDestructorLifecycle()
 
     EnvRegistry.Reset();
     Bridge.Unbind();
-    std::cout << "[Gate 2/4] RAII Constructor/Destructor World<->Outliner<->Inspector : PASS\n";
+    std::cout << "[Gate 2/5] RAII Constructor/Destructor World<->Outliner<->Inspector : PASS\n";
 }
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -279,7 +281,7 @@ void ValidateGate3_PhantomAndStaleInspectorPruning()
     Check(CountOutlinerTag(Outliner, "env:local-cloud") == 0u,"Gate 3: Phantom Local Cloud pruned from Outliner");
     Check(Inspectors.QueryTrackedEntryCount() == 0u,          "Gate 3: All 4 phantom Inspector entries purged cleanly");
 
-    std::cout << "[Gate 3/4] Phantom Outliner & Stale Inspector pruning : PASS\n";
+    std::cout << "[Gate 3/5] Phantom Outliner & Stale Inspector pruning : PASS\n";
 }
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -345,7 +347,150 @@ void ValidateGate4_MultiMoonUndoAndExternalDeleteReconcile()
 
     EnvRegistry.Reset();
     Bridge.Unbind();
-    std::cout << "[Gate 4/4] Multi-Moon Undo & External Deletion Reconciliation : PASS\n";
+    std::cout << "[Gate 4/5] Multi-Moon Undo & External Deletion Reconciliation : PASS\n";
+}
+
+//------------------------------------------------------------------------------------------------------------------------
+// GATE 5: Scene-layer assignment, hierarchy-group adoption, and Outliner-to-bundle persistence bridge
+//------------------------------------------------------------------------------------------------------------------------
+void ValidateGate5_SceneLayerAndHierarchyPersistence()
+{
+    GeometricRaster::ShowcaseWorldSceneBundle Bundle{};
+    Bundle.SceneWorkspaceToken = World::SceneWorkspaceToken{ 808u };
+    Bundle.Scene.Atmosphere.Medium.AtmosphereEnabled = false;
+    Bundle.Scene.Atmosphere.Solar.SolarEnabled = false;
+    Bundle.Scene.Atmosphere.Clouds.CloudsEnabled = false;
+    Bundle.Scene.Atmosphere.LocalCloud.LocalEnabled = false;
+    Bundle.Scene.Atmosphere.Stars.StarfieldEnabled = false;
+    for (auto& Moon : Bundle.Scene.Atmosphere.Moons)
+    {
+        Moon.Visible = false;
+    }
+
+    World::SceneLayerDescriptor ArtLayer{};
+    ArtLayer.Token = World::SceneLayerToken{ 77u };
+    ArtLayer.WorkspaceToken = Bundle.SceneWorkspaceToken;
+    ArtLayer.Title = "Art";
+    ArtLayer.TintRgba = 0x7FA9D9FFu;
+    Bundle.SceneLayers.push_back(ArtLayer);
+    Bundle.SceneLayerFilter.WorkspaceToken = Bundle.SceneWorkspaceToken;
+    Bundle.SceneLayerFilter.ActiveLayerToken = ArtLayer.Token;
+    Bundle.SceneLayerFilter.EnabledLayerTokens = { ArtLayer.Token };
+    Bundle.SceneLayerFilter.FilterMode = World::SceneLayerFilterMode::EnabledLayers;
+
+    World::SceneLayerAssignment InitialObjectAssignment{};
+    InitialObjectAssignment.WorkspaceToken = Bundle.SceneWorkspaceToken;
+    InitialObjectAssignment.StableIdentifier = "placement:vehicle";
+    InitialObjectAssignment.LayerToken = ArtLayer.Token;
+    Bundle.SceneLayerAssignments.push_back(InitialObjectAssignment);
+
+    World::SceneHierarchyGroupDescriptor WorldGroup{};
+    WorldGroup.StableIdentifier = "group:world";
+    WorldGroup.ParentStableIdentifier = "frontier:scene:showcase-root";
+    WorldGroup.Title = "World Group";
+    WorldGroup.Subtitle = "Scene contents";
+    WorldGroup.AuthorNotes = "Authored world collection";
+    WorldGroup.TintRgba = 0x7FA9D9FFu;
+    WorldGroup.Expanded = true;
+    Bundle.HierarchyGroups.push_back(WorldGroup);
+
+    World::SceneHierarchyGroupDescriptor VehicleGroup{};
+    VehicleGroup.StableIdentifier = "group:vehicles";
+    VehicleGroup.ParentStableIdentifier = WorldGroup.StableIdentifier;
+    VehicleGroup.Title = "Vehicles";
+    VehicleGroup.Subtitle = "Vehicle assets";
+    VehicleGroup.AuthorNotes = "Authored vehicle collection";
+    VehicleGroup.TintRgba = 0xD09C73FFu;
+    VehicleGroup.Expanded = false;
+    Bundle.HierarchyGroups.push_back(VehicleGroup);
+
+    GeometricRaster::ShowcaseWorldAssetEntry Vehicle{};
+    Vehicle.Title = "ControlVehicle";
+    Vehicle.StableIdentifier = "placement:vehicle";
+    Vehicle.ParentStableIdentifier = VehicleGroup.StableIdentifier;
+    Vehicle.MaterialTitle = "DefaultClay";
+    Vehicle.DimensionsMeters = { 2.0f, 1.0f, 1.0f };
+    Bundle.Objects.push_back(Vehicle);
+
+    OutlinerPanel Outliner{};
+    GeometricRaster::RegisterShowcaseGalleryInOutliner(Outliner, Bundle, false);
+    const OutlinerRecordEntry* WorldEntry = nullptr;
+    const OutlinerRecordEntry* VehicleGroupEntry = nullptr;
+    for (const OutlinerRecordEntry& Entry : Outliner.QueryEntries())
+    {
+        if (Entry.StableIdentifier == WorldGroup.StableIdentifier) WorldEntry = &Entry;
+        if (Entry.StableIdentifier == VehicleGroup.StableIdentifier) VehicleGroupEntry = &Entry;
+    }
+    const OutlinerRecordEntry* VehicleEntry = Outliner.FindEntry(Bundle.Objects.front().SlotToken);
+    Check(WorldEntry != nullptr && VehicleGroupEntry != nullptr && VehicleEntry != nullptr,
+          "Gate 5: Saved hierarchy groups and placement are adopted as stable Outliner entries");
+    if (WorldEntry != nullptr && VehicleGroupEntry != nullptr && VehicleEntry != nullptr)
+    {
+        Check(VehicleGroupEntry->EnclosingToken == WorldEntry->Token,
+              "Gate 5: Nested hierarchy-group parent is restored");
+        Check(VehicleEntry->EnclosingToken == VehicleGroupEntry->Token,
+              "Gate 5: Placement parent group is restored");
+        Check(VehicleGroupEntry->FolderTint == ColorRgba{ 208u, 156u, 115u, 255u },
+              "Gate 5: Folder tint is restored");
+        Check(!VehicleGroupEntry->Expanded,
+              "Gate 5: Folder expanded state is restored");
+        Check(VehicleEntry->SceneLayerMembershipToken == ArtLayer.Token,
+              "Gate 5: Saved Scene-layer assignment is restored to its stable row");
+    }
+    Check(Outliner.InspectSceneLayerFilter().WorkspaceToken == Bundle.SceneWorkspaceToken &&
+              Outliner.InspectSceneLayerFilter().ActiveLayerToken == ArtLayer.Token &&
+              Outliner.InspectSceneLayerFilter().FilterMode == World::SceneLayerFilterMode::EnabledLayers,
+          "Gate 5: Saved Scene-layer filter is adopted");
+
+    const OutlinerSlotToken VehicleGroupToken = VehicleGroupEntry != nullptr
+        ? VehicleGroupEntry->Token
+        : OutlinerSlotToken{};
+    uint32_t PersistenceCallbacks = 0u;
+    Outliner.ConfigureSceneLayerChangeCallback(
+        [&](std::span<const World::SceneLayerDescriptor>, const World::SceneLayerFilterDescriptor&)
+        {
+            ++PersistenceCallbacks;
+            GeometricRaster::SynchronizeShowcaseSceneLayerMetadata(Outliner, Bundle);
+        });
+
+    const OutlinerSlotToken ArchiveToken = Outliner.ConstructFolder("Archive", Bundle.ShowcaseFolderToken);
+    if (OutlinerRecordEntry* Archive = Outliner.AccessEntry(ArchiveToken))
+    {
+        Archive->StableIdentifier = "group:archive";
+        Archive->FolderTint = ColorRgba{ 135u, 156u, 147u, 255u };
+        Archive->Expanded = false;
+    }
+    Outliner.NotifySceneLayerMetadataChanged();
+    Check(Outliner.AttachToEnclosure(VehicleGroupToken, ArchiveToken),
+          "Gate 5: User can reparent an authored group to another collection");
+
+    const World::SceneLayerToken GameplayLayer = Outliner.ConstructSceneLayer("Gameplay");
+    Outliner.SelectSingle(Bundle.Objects.front().SlotToken);
+    Outliner.AssignSelectionToActiveSceneLayer();
+
+    const auto PersistedGroup = std::find_if(
+        Bundle.HierarchyGroups.begin(), Bundle.HierarchyGroups.end(), [](const World::SceneHierarchyGroupDescriptor& Group)
+        {
+            return Group.StableIdentifier == "group:vehicles";
+        });
+    Check(PersistedGroup != Bundle.HierarchyGroups.end() &&
+              PersistedGroup->ParentStableIdentifier == "group:archive",
+          "Gate 5: Outliner group reparenting updates persisted parent identity");
+    Check(Bundle.Objects.front().ParentStableIdentifier == "group:vehicles",
+          "Gate 5: Placement hierarchy remains connected to its stable group identity");
+    Check(std::any_of(Bundle.SceneLayerAssignments.begin(), Bundle.SceneLayerAssignments.end(),
+              [&](const World::SceneLayerAssignment& Assignment)
+              {
+                  return Assignment.StableIdentifier == "placement:vehicle" && Assignment.LayerToken == GameplayLayer;
+              }),
+          "Gate 5: New layer assignment is captured into the scene bundle");
+    Check(Bundle.SceneLayerFilter.ActiveLayerToken == GameplayLayer &&
+              std::find(Bundle.SceneLayerFilter.EnabledLayerTokens.begin(),
+                        Bundle.SceneLayerFilter.EnabledLayerTokens.end(), GameplayLayer) !=
+                  Bundle.SceneLayerFilter.EnabledLayerTokens.end() &&
+              PersistenceCallbacks >= 4u,
+          "Gate 5: Layer/filter changes and hierarchy edits invoke persistence callback");
+    std::cout << "[Gate 5/5] Scene-layer and hierarchy persistence : PASS\n";
 }
 
 } // namespace
@@ -360,6 +505,7 @@ int main()
     ValidateGate2_RaiiConstructorDestructorLifecycle();
     ValidateGate3_PhantomAndStaleInspectorPruning();
     ValidateGate4_MultiMoonUndoAndExternalDeleteReconcile();
+    ValidateGate5_SceneLayerAndHierarchyPersistence();
 
     if (gFailures > 0)
     {
@@ -367,7 +513,7 @@ int main()
         return 1;
     }
     std::cout << "================================================================================\n";
-    std::cout << " SUMMARY: 4 / 4 STRICT GATES PASSED!\n";
+    std::cout << " SUMMARY: 5 / 5 STRICT GATES PASSED!\n";
     std::cout << "================================================================================\n";
     return 0;
 }
