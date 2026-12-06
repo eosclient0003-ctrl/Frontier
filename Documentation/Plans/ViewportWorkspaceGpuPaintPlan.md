@@ -4,23 +4,25 @@
 > **Active milestone**: Integrate the UV workspace into workspace-specific sidebars and make its split 2D/3D view the first implementation target.
 > **Code inspection baseline**: `f7473fd` (`Add viewport workspace selector`); the previous documentation-only version is `de1c392`.
 > **Reference baseline**: user-supplied Frontier branch `arena/d929ef36-frontier`, resolved to `bf37028d9a6f7b542d35b2ea9e3d8f34e430e20c`.
-> **Implementation gate**: Do not begin native implementation until the open Scene “active layer” meaning below is confirmed, the UV-first plan has been reviewed, and the relevant current/reference UI states have been captured.
+> **Implementation gate**: The user has clarified that a Scene layer is an object-level group assigned in the Scene workspace, distinct from UV face-allocation layers. Do not begin native implementation until the Scene-layer data contract and UV-first plan are reviewed and the relevant current/reference UI states have been captured.
 
 ---
 
 ## 1. Outcome and Active Scope
 
-The first implementation milestone is the **UV workspace**, not a broad rollout across every workspace. Selecting a workspace must select its own Outliner and Inspector panels as well as its central content. While UV is active, the user must be able to switch the Outliner view between the UV Outliner and a Scene Outliner filtered to the active Scene layer. The Scene filter semantics are an explicit open decision; UV face-allocation layers must not be silently treated as Scene object layers.
+The first implementation milestone is the **UV workspace**, not a broad rollout across every workspace. Selecting a workspace must select its own Outliner and Inspector panels as well as its central content. While UV is active, a sidebar-context switch must offer the UV Outliner/Inspector pair and the Scene Outliner/Inspector pair; choosing the Scene pair must not leave the UV workspace or replace its central viewports.
 
-The UV workspace must show its **2D UV-chart viewport and 3D Surface viewport at the same time** in the requested split-header/split-viewport arrangement. These are two views of the same UV document/session, not independent documents. A workspace-context change must not close or replace either view.
+The user has clarified that a **Scene layer** is a folder/collection-like, explicitly typed group to which Scene objects are assigned in the Scene workspace, with its own layer icon. A workspace may have multiple Scene layers: for example, a Foliage workspace can show only its Foliage layer, while a car’s Body, Tyres, and Interior layers can be worked separately or enabled together. The active Scene Outliner filters to the active/enabled Scene layer set for the current workspace. This object/group model is distinct from the UV workspace’s face-level `PriorityAllocationLayer` model.
+
+The UV workspace must show its **2D UV-chart viewport and 3D Surface viewport at the same time** in the requested split-header/split-viewport arrangement. These are two views of the same UV document/session, not independent documents. A workspace or sidebar-context change must not close or replace either view.
 
 | Active UV milestone requirement | Intended result |
 | :--- | :--- |
 | **Workspace-owned sidebars** | Activating UV presents `UVOutlinerPanel` and `UVInspectorPanel`; activating another workspace presents that workspace’s Outliner and Inspector. The workspace switch changes panel ownership and central content together. |
-| **Scene Outliner access from UV** | A compact carousel, tab, or equivalent context switch makes the Scene Outliner available without leaving UV. The UV workspace’s Outliner remains the default context. Initially, this is an Outliner-only context switch: the UV Inspector stays active beside the Scene Outliner unless the user requests otherwise. |
-| **Active Scene layer filter** | The alternate Scene Outliner shows only rows belonging to the confirmed active Scene layer. Do not implement the filter by comparing Scene rows with UV `PriorityAllocationLayer` ordinals unless the user explicitly confirms that mapping and a valid cross-domain identity is defined. |
+| **Scene panels from UV** | A compact carousel, tab, or equivalent context switch switches both sidebars between the UV Outliner/Inspector pair and the Scene Outliner/Inspector pair, without leaving UV or changing its central views. |
+| **Active Scene layer filter** | The Scene Outliner shows rows assigned to the active Scene layer for the current workspace; multiple workspace layers can be enabled together for a combined view. Scene layers are object/group memberships authored in the Scene workspace, not UV face ordinals. |
 | **Simultaneous UV views** | Default UV layout is side-by-side `2D UV` and `3D Surface`, both visible and interactive. Selection and UV edits are reflected in both views through the shared UV session. |
-| **No workspace bleed** | Changing the Outliner context does not switch workspaces, alter the active UV layer, change Scene visibility, or discard a selection. Changing workspaces replaces both sidebars with the target workspace’s panels. |
+| **No workspace bleed** | Changing the sidebar context does not leave the active workspace, alter the active UV face layer, change Scene visibility, or discard unrelated selection. Changing workspaces replaces both sidebars with that workspace’s panels; changing to the Scene pair within UV keeps both UV viewports active. |
 
 ### Not in the active milestone
 
@@ -38,9 +40,9 @@ The UV workspace must show its **2D UV-chart viewport and 3D Surface viewport at
 | **UV host and dock panes** | `UVWorkspaceHost::RegisterDockPanes` registers a UV Outliner on the left, `2D UV` in the central dock group, `3D Surface` as a central right split, and the UV Inspector on the right. FeatureSet mode also registers peer workspace panes. | A side-by-side UV arrangement already exists as a host layout. It is not yet evidence that changing the main editor workspace swaps to these UV side panels and preserves both central panes. |
 | **UV session binding** | `UVWorkspaceHost` attaches its 2D viewport host, 3D viewport host, Outliner, and Inspector to one `UVWorkspaceSession`. Both viewport hosts use the same workspace document and framebuffer/session data. | Preserve the shared document/session and synchronized interaction when integrating the host. Do not create duplicate UV state for each pane. |
 | **UV split controls** | The session initializes to `Split2DAnd3D`; UV viewport preferences hold a split ratio. Dedicated 2D/3D hosts lock their individual projection modes, while the outer dock split is currently configured by `UVWorkspaceHost`. | Keep both dedicated panes visible in the integrated UV workspace. Treat the outer dock splitter/layout preference separately from the combined viewport’s internal split ratio; do not assume they are interchangeable. |
-| **UV Outliner and Inspector** | `UVOutlinerPanel` manages mesh-part organization and UV layers. `UVInspectorPanel` contains Pack, Unwrap, UDIM, Shading, and Check controls. These are real workspace panels, not placeholders. | These panels are the required UV sidebar pair. The Scene Outliner alternate must not replace the UV Inspector or silently discard UV panel state. |
+| **UV Outliner and Inspector** | `UVOutlinerPanel` manages mesh-part organization and UV layers. `UVInspectorPanel` contains Pack, Unwrap, UDIM, Shading, and Check controls. These are real workspace panels, not placeholders. | These panels are the UV sidebar pair. The Scene context has its own Outliner/Inspector pair; switching back to UV must restore the UV panel state rather than discard it. |
 | **Existing UV “active layer”** | `PriorityAllocationLayer` partitions faces in a UV `PolygonNetwork` using `Face::PriorityLayerOrdinal`; it carries a UV-layer title, tint, target UDIM, and target share. `UVWorkspaceSession::SelectPriorityLayer` updates the 2D/3D render options and selects that layer’s faces. | This is a UV mesh-face allocation/selection concept. It is not, by itself, proof of Scene object membership or the Scene Outliner’s active layer. |
-| **Scene Outliner data** | The generic Scene Outliner stores scene entries and parent/enclosure relationships. The inspected `OutlinerRecordEntry` and `EditorLifecycle` paths did not establish a Scene active-layer membership model or a mapping from Scene rows to UV face partitions. | Resolve the Scene-layer source and membership before implementing the requested filter. A folder, slot category, or UV layer must not be assumed to be the missing Scene-layer model. |
+| **Scene Outliner data** | The generic Scene Outliner stores entries and parent/enclosure relationships; the inspected `OutlinerRecordEntry`/`EditorLifecycle` paths do not implement the Scene-layer membership model described by the user. | Add explicit, persistent Scene object-layer identity and membership. A regular folder or slot category is not enough, and Scene layers remain distinct from UV face partitions. |
 | **Previous selector evidence** | The earlier one-dropdown screenshots and CI runs predate workspace-specific sidebars and the UV-first split integration. | They do not prove the new sidebar context switch, Scene layer filter, or simultaneous UV split behavior. Capture and inspect current evidence for those requirements. |
 
 ### Current source anchors
@@ -55,35 +57,33 @@ The UV workspace must show its **2D UV-chart viewport and 3D Surface viewport at
 
 ---
 
-## 3. Decision Required Before Scene Filtering
+## 3. Confirmed Scene-Layer and Sidebar-Context Contract
 
-### Scene “active layer” is not yet mapped to the UV layer model
+The user has clarified the intended concept:
 
-The UV `PriorityAllocationLayer` is a per-face partition inside a UV geometry document. Its selected ordinal filters/targets faces in UV operations and rendering. The Scene Outliner lists Scene entries (objects and their hierarchy). No source inspected so far establishes that each Scene entry has an owning `PriorityAllocationLayer`, or that a Scene active-layer token already exists. These concepts must remain distinct until the intended mapping is confirmed.
+- A **Scene Layer** is an object-level group, similar to a folder/collection but represented by a distinct layer type/icon. Scene objects are assigned to it in the Scene workspace.
+- A workspace can have multiple Scene Layers. A workspace context may show only its active layer (for example, Foliage), or enable several layers together (for example, Body, Tyres, and Interior) so they can be worked separately or as a combined set.
+- The Scene Outliner filter operates on Scene object/group membership, not on UV face ordinals. `PriorityAllocationLayer` remains a separate UV-domain partition used within a geometry document.
+- The sidebar context switch changes both sidebars: the workspace-owned Outliner/Inspector pair ↔ the Scene Outliner/Inspector pair. The central workspace remains active; in the UV case, both UV viewports remain visible.
+- If a Scene layer groups an object that itself contains multiple mesh parts, object-layer membership alone does not identify UV faces. Any handoff from the Scene object/layer to a UV mesh part or face set needs an explicit binding; keep the object/group layer and UV face-allocation layer as separate levels.
 
-**Open question for the user:** When the Scene Outliner is opened from UV, what does “only the active layer” mean?
-
-1. **A Scene object layer/collection** — a Scene-side active layer with Scene entries assigned to it; independent of UV face layers. This is the clean separation suggested by the inspected data model.
-2. **The selected UV `PriorityAllocationLayer`** — only if an explicit, stable mapping from Scene entries to UV face partitions is intended; no such mapping has been verified.
-3. **Another layer concept** — specify the intended owner and what rows should appear.
-
-Until this is answered, the plan requires a Scene Outliner context switch but leaves the source of the active-layer filter as a **blocked design decision**. Do not code an ordinal comparison or invent Scene membership semantics. The proposed default is that this switch changes only the Outliner view; the UV Inspector and both UV viewports remain active.
+The code audit did not find this Scene-layer membership model implemented in the generic Scene Outliner records. Phase 0 must translate the confirmed concept into a concrete, persistent data contract: stable layer identity, workspace association, object assignment semantics, active versus multi-enabled layer state, nested-folder display rules, and Scene Inspector selection behavior. Multiple enabled layers must be displayable together. Do not reuse `PriorityAllocationLayer`, compare coincident ordinals, or use a folder/slot category as a substitute for Scene-layer membership.
 
 ---
 
 ## 4. Revised Ordered Plan — UV First
 
-### Phase 0 — Confirm semantics and capture the UV baseline
+### Phase 0 — Specify Scene layers and capture the UV baseline
 
-**Purpose:** ground the integration and filter design in the user’s decision and the current host behavior.
+**Purpose:** turn the user-confirmed Scene-layer concept into an implementable data/UI contract and ground UV integration in the current host behavior.
 
-1. Resolve the Scene active-layer question in §3. Record the owning Scene data type, how a Scene row becomes a member, how the active layer is selected, and what “only” means for nested folders (for example, whether a parent is shown when it contains matching descendants).
+1. Specify stable Scene-layer identity, workspace association, and object assignment semantics. Define active-layer selection plus multi-enable behavior, how parent folders appear when they contain matching descendants, and whether existing Scene selection is retained when its row is filtered out. Keep this model separate from UV face partitions.
 2. Trace the current host startup and activation path from `DesktopWorkspaceLaunch` and `UVWorkspaceHost` through `EditorLifecycle`, workspace capabilities, dock-pane presenters, and the Scene/Fracture sessions. Identify the narrowest integration point that activates the UV Outliner, UV Inspector, and both UV viewports together.
 3. Capture the current Scene and UV states at a recorded viewport size. Inspect the actual dock layout, pane headers, splitter, active UV layer, Scene row selection, and both viewports. Prior screenshots of the old workspace dropdown do not count as evidence for these states.
-4. Write a control/ownership matrix for: active workspace, Outliner context, Inspector owner, Scene row selection, UV layer selection, 2D viewport input, and 3D viewport input. Mark what remains independent and what synchronizes.
-5. Confirm that Scene Outliner filtering is read-only presentation, not a mutation of Scene visibility, hierarchy, or UV face assignment. Document how Scene selection behaves while UV remains active; do not implicitly replace the UV document’s geometry with a selected Scene row unless an explicit handoff is designed.
+4. Write a control/ownership matrix for: active workspace, workspace-vs-Scene sidebar context, Outliner owner, Inspector owner, active/enabled Scene layers, Scene row selection, UV face-layer selection, 2D viewport input, and 3D viewport input. Mark what remains independent and what synchronizes.
+5. Keep Scene-layer filtering read-only with respect to Scene visibility and hierarchy. Scene rows use the Scene selection model and Scene Inspector; UV component/face-layer selection stays in `UVWorkspaceSession`. If selecting a Scene object in UV should set an editable UV target, define an explicit object-to-geometry binding—never infer one from a matching layer ordinal.
 
-**Exit gate:** the active-layer owner and row-membership rule are documented; current panel and viewport behavior is captured; workspace activation, Outliner context, selection, and splitter ownership are explicit. No native implementation begins before plan review.
+**Exit gate:** the Scene-layer data contract and row-membership rules are documented; current panel and viewport behavior is captured; workspace activation, both sidebar contexts, selection, and splitter ownership are explicit. No native implementation begins before plan review.
 
 ### Phase 1 — Integrate UV workspace panels and context switch
 
@@ -91,13 +91,13 @@ Until this is answered, the plan requires a Scene Outliner context switch but le
 
 1. **Activate workspace as a panel set.** Add UV to the appropriate workspace activation path so activation chooses the UV workspace’s Outliner, Inspector, and central viewports together. Keep Scene and Fracture routing behavior intact. Do not treat the viewport selector as a substitute for Outliner/Inspector switching.
 2. **Keep panel state owned by each workspace.** UV activation presents `UVOutlinerPanel` plus `UVInspectorPanel`; switching away and back must not reconstruct or reset UV layer, tab, UDIM, splitter, and viewport state unnecessarily. Other workspace-specific panel content remains owned by its own host/session.
-3. **Add the Outliner context control.** In the UV Outliner header, provide a clear carousel/tab/switch between `UV Outliner` (default) and `Scene Outliner`. Changing this context must leave UV active, leave the UV Inspector visible, and leave both central UV viewports visible. Keep context selection separate from the workspace picker.
-4. **Implement the confirmed Scene filter.** Filter Scene Outliner rows through the Scene active-layer membership defined in Phase 0. Keep parent rows only according to the agreed descendant rule. Filtering must not toggle visibility or reparent entries. If the selected Scene item is outside the filtered set, define and test whether its selection is retained or cleared; never retarget a UV face selection by ordinal coincidence.
-5. **Define safe Scene selection behavior.** Scene Outliner rows use the Scene selection model. UV component/layer selection stays in `UVWorkspaceSession`. Any selection-to-UV geometry handoff requires an explicit source mapping and is outside the filter itself; do not silently bind an arbitrary Scene row to the UV document.
-6. **Preserve input ownership.** The Outliner context control owns its pointer/keyboard interaction while open. A context-switch click must not also select a Scene row, change the UV layer, or operate either viewport. Escape/outside-click behavior must be consistent with existing pane controls.
-7. **Keep the Scene/Workspace distinction.** Workspace switching changes which workspace panels and center content are active. The Scene Outliner context switch only changes the Outliner presentation while the current workspace remains active. A future live Scene-variant selector remains a separate control and a deferred workstream.
+3. **Add the sidebar-context control.** In UV, provide a clear carousel/tab/switch between the UV Outliner/Inspector pair (default) and the Scene Outliner/Inspector pair. Switching to Scene panels must leave UV as the active workspace and keep both central UV viewports visible. Keep sidebar-context selection separate from the workspace picker.
+4. **Implement Scene-layer membership and filtering.** Add the Scene-layer type/icon, stable identity, workspace association, Scene-workspace assignment flow, and active/multi-enabled layer state specified in Phase 0. Filter Scene Outliner rows to the active layer or enabled layer set; retain parents only under the agreed descendant rule. Filtering must not toggle Scene visibility or reparent entries.
+5. **Bind Scene context to the Scene Inspector.** Scene row selection uses the Scene selection model and drives the Scene Inspector while UV remains the central workspace. UV component/face-layer selection stays in `UVWorkspaceSession`. Any Scene-object-to-UV-target handoff requires an explicit stable object/geometry binding; never derive it from matching layer ordinals.
+6. **Preserve input ownership.** The sidebar-context control owns its pointer/keyboard interaction while open. A context-switch click must not also select a row, change a UV face layer, or operate either viewport. Escape/outside-click behavior must be consistent with existing pane controls.
+7. **Keep the workspace/context distinction.** Workspace switching changes both sidebars and central content to the target workspace. The sidebar-context switch changes only the sidebar pair while the active workspace and its central content remain. A future live Scene-variant selector remains a separate control and a deferred workstream.
 
-**Phase tests:** switch Scene → UV → Scene without changing the loaded Scene variant; verify UV activates the UV Outliner/Inspector and both UV views; switch UV Outliner ↔ Scene Outliner without changing workspace, UV layer, Inspector, or viewport visibility; filter nested Scene rows per the confirmed rule; verify Scene and UV selections remain in their own domains; verify input cannot leak through the context control; switch away and back while retaining UV session/layout state.
+**Phase tests:** switch Scene → UV → Scene without changing the loaded Scene variant; verify UV activates the UV Outliner/Inspector and both UV views; switch between UV and Scene sidebar pairs while keeping UV active and both viewports visible; test active-layer-only and multiple-enabled-layer filters, nested rows, Scene Inspector selection, and independent UV selection; verify input cannot leak through the context control; switch away and back while retaining UV session/layout state.
 
 ### Phase 2 — Make the simultaneous 2D/3D UV split the default integrated layout
 
@@ -126,8 +126,8 @@ Until this is answered, the plan requires a Scene Outliner context switch but le
 | :--- | :--- |
 | Workspace activation changes both Outliner and Inspector to workspace-owned panels. | Scene → UV → Scene interaction test observes the correct presenters and retains each workspace’s state. |
 | UV activation presents the UV Outliner and UV Inspector. | Inspected UI capture and panel-owner validation show the UV layer/mesh Outliner and five-tab UV Inspector. |
-| The Scene Outliner can be opened without leaving UV. | Context-switch test keeps UV active, UV Inspector visible, and both UV viewports visible. |
-| Scene Outliner shows only entries in the confirmed active Scene layer. | Membership fixture proves matching entries and agreed ancestors appear; non-members do not; Scene visibility/hierarchy is unchanged. This criterion remains blocked until §3 is answered. |
+| The Scene Outliner/Inspector pair can be opened without leaving UV. | Context-switch test keeps UV active and both UV viewports visible, and shows Scene selection in the Scene Inspector. |
+| Scene Outliner shows only entries in the active Scene layer, with multiple layers optionally enabled together. | Membership fixtures prove the single-layer and combined-layer row sets plus agreed ancestors; excluded rows do not appear; Scene visibility/hierarchy is unchanged. |
 | UV `PriorityAllocationLayer` is not implicitly treated as a Scene object layer. | A test with unrelated ordinals confirms no accidental cross-domain filtering; any mapping is explicit and documented. |
 | 2D UV and 3D Surface are both visible in the default UV layout. | Full-size capture plus dock reading proves both central panes are simultaneously presented, not merely registered or tabbed. |
 | Both views operate on one UV document/session. | UV selection/edit/revision tests show consistent output in both panes without a duplicate session. |
