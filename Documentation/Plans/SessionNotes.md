@@ -106,3 +106,16 @@ the optional box takes precedence over spheres for a call. No separate solver or
 
 SwiftShader reported an unsupported-capability warning (`4427`) while initializing a legacy graphics program;
 the compute assertions passed. A Vulkan validation-layer run is not claimed.
+
+## Ruined City Quad Ground Network — integrated & verified (2026-12-09)
+
+Full architecture, root-cause table, 64-run matrix, browser/OBJ checks, and plan + WebGL captures:
+[RuinedCityQuadGroundNetworkReport.md](RuinedCityQuadGroundNetworkReport.md).
+
+| Gate | Result |
+| :--- | :--- |
+| Commits on `arena/9bde467a-frontier` | `13fe9d1` modules · `cf44d01` HTML integration |
+| `ValidateGroundNetwork.mjs` | **64/64 `ok: true`** · `1,157,327` prisms · `0` cap/ribbon/bowtie/winding/intrusion failures |
+| Planar / surface suites | `15/15` · all surface checks passed |
+| Headless WebGL (grid / skew / curved / unique) | `ERRORS: []` · `rigidBelowGround: 0` · `settledSplinterHeightMismatch: 0` |
+| OBJ export | Ground network + buildings + rubble groups verified (`299,407` faces on default 5-building export) |
