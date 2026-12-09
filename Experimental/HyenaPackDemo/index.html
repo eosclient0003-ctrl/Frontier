@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#111311" />
+  <title>DUSTMAW — Hyena Pack Hunt</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #101211;
+      --panel: #171a18;
+      --panel-2: #1d211e;
+      --line: rgba(220, 211, 191, .12);
+      --muted: #9b9b8e;
+      --ink: #f2eee4;
+      --sand: #d1b48c;
+      --orange: #eb8c55;
+      --cyan: #68e2d4;
+      --danger: #f26b58;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--ink); }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    #app { height: 100dvh; min-height: 500px; display: grid; grid-template-columns: 324px minmax(0, 1fr); }
+
+    .sidebar {
+      position: relative; z-index: 2; display: flex; flex-direction: column; min-height: 0;
+      background: linear-gradient(180deg, #1a1d1b 0%, #141715 100%); border-right: 1px solid var(--line);
+      box-shadow: 12px 0 35px rgba(0,0,0,.18); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #41443b transparent;
+    }
+    .brand { padding: 22px 21px 16px; border-bottom: 1px solid var(--line); }
+    .brandline { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .brandmark { display: flex; align-items: center; gap: 10px; letter-spacing: .11em; font-size: 11px; font-weight: 800; color: #e8e1d3; }
+    .brandmark i { display: inline-block; width: 22px; height: 22px; position: relative; border: 1px solid rgba(235,140,85,.7); border-radius: 50%; }
+    .brandmark i::before, .brandmark i::after { content: ""; position: absolute; inset: 5px 3px; border-top: 2px solid var(--orange); transform: rotate(-26deg); }
+    .brandmark i::after { transform: rotate(26deg); border-color: var(--cyan); }
+    .build-tag { border: 1px solid rgba(104,226,212,.26); color: var(--cyan); background: rgba(104,226,212,.06); border-radius: 999px; padding: 5px 8px; font: 9px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; }
+    .brand h1 { margin: 15px 0 5px; font-size: 23px; letter-spacing: -.04em; line-height: 1; }
+    .brand p { margin: 0; color: var(--muted); max-width: 260px; font-size: 11px; line-height: 1.55; }
+    .reference { margin: 14px 18px 3px; height: 104px; overflow: hidden; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; position: relative; background: #25221e; }
+    .reference img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: center 55%; filter: saturate(.82) brightness(.82); }
+    .reference::after { content: ""; position: absolute; inset: 35% 0 0; background: linear-gradient(transparent, rgba(15,15,13,.9)); }
+    .reference-label { position: absolute; z-index: 1; left: 11px; bottom: 9px; color: white; font-size: 9px; letter-spacing: .11em; text-transform: uppercase; text-shadow: 0 1px 6px #000; }
+    .reference-label b { color: #e8c393; }
+
+    .section { padding: 15px 18px 14px; border-bottom: 1px solid var(--line); }
+    .section-title { display: flex; justify-content: space-between; align-items: center; color: #c7c3b7; font-size: 9px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 11px; }
+    .section-title small { color: #777a70; letter-spacing: .08em; font: 9px ui-monospace, monospace; }
+    .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .action {
+      min-height: 57px; display: flex; align-items: center; gap: 9px; padding: 8px 9px; text-align: left;
+      border: 1px solid rgba(255,255,255,.09); border-radius: 8px; background: #20231f; cursor: pointer;
+      transition: border-color .16s, transform .16s, background .16s, box-shadow .16s;
+    }
+    .action:hover { transform: translateY(-1px); border-color: rgba(209,180,140,.48); background: #282a24; }
+    .action.active { border-color: rgba(235,140,85,.75); background: linear-gradient(145deg, rgba(235,140,85,.18), rgba(235,140,85,.045)); box-shadow: inset 0 0 0 1px rgba(235,140,85,.12); }
+    .action .glyph { flex: 0 0 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; color: var(--sand); background: rgba(209,180,140,.1); font-size: 13px; }
+    .action[data-mode="chase"] .glyph, .action[data-mode="bite"] .glyph { color: #ff9870; background: rgba(242,107,88,.12); }
+    .action[data-mode="bark"] .glyph, .action[data-mode="laugh"] .glyph { color: var(--cyan); background: rgba(104,226,212,.1); }
+    .action b { display: block; font-size: 10px; font-weight: 700; line-height: 1.15; }
+    .action small { display: block; margin-top: 3px; color: #85867c; font-size: 8px; letter-spacing: .015em; }
+    .control-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 13px; }
+    .control-copy strong { display: block; font-size: 10px; font-weight: 650; }
+    .control-copy small { display: block; color: #84867b; margin-top: 3px; font-size: 9px; }
+    .switch { appearance: none; width: 34px; height: 19px; border: 1px solid #4a4b42; border-radius: 99px; background: #2b2d28; position: relative; cursor: pointer; flex: 0 0 auto; transition: .18s; }
+    .switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: #aaa99d; transition: .18s; }
+    .switch:checked { background: rgba(104,226,212,.22); border-color: rgba(104,226,212,.55); }
+    .switch:checked::after { left: 17px; background: var(--cyan); box-shadow: 0 0 9px rgba(104,226,212,.55); }
+    .slider-block { margin-top: 13px; }
+    .roster { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+    .roster span { border: 1px solid rgba(255,255,255,.09); border-radius: 5px; padding: 4px 6px; color: #b8b6aa; background: rgba(255,255,255,.025); font: 8px ui-monospace, monospace; letter-spacing: .04em; }
+    .roster span:first-child { border-color: rgba(235,140,85,.28); color: #efb17f; }
+    .slider-head { display: flex; justify-content: space-between; gap: 12px; color: #c7c3b7; font-size: 10px; margin-bottom: 7px; }
+    .slider-head output { color: var(--sand); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    input[type="range"] { width: 100%; accent-color: var(--orange); cursor: pointer; margin: 0; }
+    .scale-card { margin: 13px 18px 15px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255,255,255,.025); padding: 11px 12px 10px; }
+    .scale-head { display: flex; justify-content: space-between; color: #aaa99e; font-size: 9px; text-transform: uppercase; letter-spacing: .1em; }
+    .scale-head b { color: #e7c291; font: 10px ui-monospace, monospace; }
+    .scale-track { position: relative; height: 25px; margin: 8px 0 3px; border-bottom: 1px solid #69655b; }
+    .scale-track .sedan-line { position: absolute; left: 0; bottom: 0; height: 7px; width: 50%; border-left: 1px solid #8d8b80; border-right: 1px solid #8d8b80; background: rgba(173,176,166,.16); }
+    .scale-track .beast-line { position: absolute; left: 0; bottom: 0; height: 17px; width: 98%; border-left: 1px solid var(--orange); border-right: 1px solid var(--orange); background: linear-gradient(90deg, rgba(235,140,85,.18), rgba(235,140,85,.025)); }
+    .scale-legend { display: flex; justify-content: space-between; color: #85867e; font-size: 8px; }
+    .scale-legend b { color: #d6d1c4; font-weight: 550; }
+    .model-links { display: flex; gap: 10px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+    .model-links a { color: #d8ad7b; text-decoration: none; font-size: 9px; }
+    .model-links a:hover { color: #ffe0ad; text-decoration: underline; }
+    .sidebar-foot { margin-top: auto; padding: 11px 18px 13px; color: #65685f; font: 8px ui-monospace, monospace; letter-spacing: .04em; }
+
+    .viewer { min-width: 0; min-height: 0; position: relative; overflow: hidden; background: #171a1b; }
+    #scene { width: 100%; height: 100%; display: block; background:
+      radial-gradient(ellipse at 73% 44%, rgba(209,156,108,.18) 0%, rgba(141,112,91,.08) 29%, transparent 54%),
+      linear-gradient(180deg, #1c2728 0%, #29302e 46%, #5c5142 77%, #35322d 100%); cursor: grab; touch-action: none; }
+    #scene.dragging { cursor: grabbing; }
+    .top-overlay { position: absolute; top: 19px; left: 20px; right: 20px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
+    .scene-title { text-shadow: 0 2px 18px rgba(0,0,0,.6); }
+    .scene-title .eyebrow { color: #c1b399; font: 9px ui-monospace, monospace; letter-spacing: .16em; }
+    .scene-title strong { display: block; margin-top: 5px; font-size: 13px; font-weight: 650; letter-spacing: .015em; }
+    .scene-title small { display: block; margin-top: 3px; color: rgba(236,227,208,.62); font-size: 9px; }
+    .live-badge { display: inline-flex; align-items: center; gap: 7px; background: rgba(16,20,19,.62); border: 1px solid rgba(230,225,210,.16); border-radius: 99px; padding: 7px 10px; color: #d9d5ca; font: 9px ui-monospace, monospace; letter-spacing: .09em; backdrop-filter: blur(8px); }
+    .live-badge i { width: 6px; height: 6px; display: block; background: var(--cyan); border-radius: 50%; box-shadow: 0 0 10px var(--cyan); }
+    .live-badge.paused i { background: #999; box-shadow: none; }
+    .hud { position: absolute; top: 77px; left: 20px; display: flex; gap: 7px; pointer-events: none; }
+    .hud-card { min-width: 90px; padding: 8px 10px; border: 1px solid rgba(239,231,212,.12); border-radius: 7px; background: rgba(15,18,17,.52); backdrop-filter: blur(7px); box-shadow: 0 7px 20px rgba(0,0,0,.12); }
+    .hud-card label { display: block; color: #aaa89c; font: 8px ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; }
+    .hud-card strong { display: block; margin-top: 4px; font: 12px ui-monospace, monospace; color: #f0e9db; }
+    .hud-card .hot { color: #f19a6e; }
+    .target-panel { position: absolute; right: 19px; top: 77px; width: 170px; padding: 10px 11px; background: rgba(15,18,17,.55); border: 1px solid rgba(239,231,212,.12); border-radius: 8px; backdrop-filter: blur(7px); pointer-events: none; }
+    .target-head { display: flex; justify-content: space-between; gap: 8px; color: #bcb8ac; font: 8px ui-monospace, monospace; letter-spacing: .11em; }
+    .target-head b { color: #eaa17d; font-weight: 700; }
+    .health-track { height: 4px; margin: 8px 0 6px; overflow: hidden; border-radius: 4px; background: rgba(255,255,255,.13); }
+    .health-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #e36c54, #e8b26e); transition: width .25s; }
+    .target-foot { display: flex; justify-content: space-between; color: #96968a; font: 8px ui-monospace, monospace; }
+    .bottom-overlay { position: absolute; left: 20px; right: 20px; bottom: 17px; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; pointer-events: none; }
+    .hint-card, .camera-card { color: #cbc8bd; background: rgba(15,18,17,.58); border: 1px solid rgba(239,231,212,.13); border-radius: 7px; padding: 8px 10px; backdrop-filter: blur(7px); font-size: 9px; }
+    .hint-card kbd { display: inline-grid; place-items: center; min-width: 17px; height: 16px; margin: 0 2px; border: 1px solid rgba(255,255,255,.2); border-radius: 4px; color: #e4c395; font: 8px ui-monospace, monospace; }
+    .camera-card { color: #a5a69b; font: 8px ui-monospace, monospace; }
+    .toolbar { position: absolute; right: 18px; bottom: 69px; display: flex; gap: 6px; }
+    .tool-btn { width: 31px; height: 31px; display: grid; place-items: center; border: 1px solid rgba(239,231,212,.17); border-radius: 7px; background: rgba(15,18,17,.62); color: #d2cbbc; cursor: pointer; backdrop-filter: blur(6px); transition: .15s; }
+    .tool-btn:hover { border-color: rgba(235,140,85,.7); color: white; }
+    .tool-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+    .toast { position: absolute; left: 50%; top: 19px; transform: translate(-50%,-8px); opacity: 0; transition: .2s; pointer-events: none; padding: 8px 12px; background: rgba(17,20,18,.84); border: 1px solid rgba(235,140,85,.34); border-radius: 7px; color: #f1dfc6; font-size: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.26); }
+    .toast.show { opacity: 1; transform: translate(-50%,0); }
+    .error-panel { display: none; position: absolute; inset: 0; z-index: 6; align-items: center; justify-content: center; padding: 30px; background: rgba(10,12,12,.92); text-align: center; }
+    .error-panel.visible { display: flex; }
+    .error-panel div { max-width: 460px; }
+    .error-panel h2 { margin: 0 0 9px; color: #f0d2aa; font-size: 20px; }
+    .error-panel p { color: #aaa; font-size: 12px; line-height: 1.6; }
+    .error-panel code { color: var(--cyan); }
+
+    @media (max-width: 920px) {
+      #app { grid-template-columns: 286px minmax(0,1fr); }
+      .brand { padding-left: 17px; padding-right: 17px; }
+      .section { padding-left: 16px; padding-right: 16px; }
+      .reference, .scale-card { margin-left: 16px; margin-right: 16px; }
+      .target-panel { top: auto; bottom: 68px; right: 17px; }
+    }
+    @media (max-width: 680px) {
+      html, body { overflow: auto; }
+      #app { height: 100dvh; min-height: 650px; display: flex; flex-direction: column; }
+      .sidebar { flex: 0 0 46%; max-height: 46%; border-right: 0; border-bottom: 1px solid var(--line); }
+      .brand { padding-top: 13px; padding-bottom: 11px; }
+      .brand h1 { margin-top: 9px; font-size: 19px; }
+      .reference { display: none; }
+      .section { padding-top: 11px; padding-bottom: 10px; }
+      .action { min-height: 49px; }
+      .viewer { flex: 1 1 54%; min-height: 350px; }
+      .top-overlay { top: 12px; left: 12px; right: 12px; }
+      .hud { top: 69px; left: 12px; }
+      .target-panel { top: 69px; bottom: auto; right: 12px; width: 145px; }
+      .bottom-overlay { left: 12px; right: 12px; bottom: 12px; }
+      .toolbar { right: 12px; bottom: 58px; }
+      .camera-card { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <header class="brand">
+        <div class="brandline">
+          <div class="brandmark"><i aria-hidden="true"></i> FRONTIER / CREATURE LAB</div>
+          <span class="build-tag">WEBGL · 01</span>
+        </div>
+        <h1>DUSTMAW <span style="color:#e58c5b">PACK</span></h1>
+        <p>Procedural 3D rig study — a feral, car-sized mechanical hyena hunting in a coordinated pack.</p>
+      </header>
+
+      <figure class="reference">
+        <img src="./reference.jpg" alt="User's mechanical hyena concept reference" />
+        <figcaption class="reference-label"><b>Concept input</b> · armor, mask &amp; dorsal blades</figcaption>
+      </figure>
+
+      <section class="section">
+        <div class="section-title"><span>Behavior director</span><small id="mode-chip">STALK / FORMATION</small></div>
+        <div class="action-grid" aria-label="Creature actions">
+          <button class="action active" data-mode="walk" type="button"><span class="glyph">⌁</span><span><b>Pack walk</b><small>Staggered stalking gait</small></span></button>
+          <button class="action" data-mode="run" type="button"><span class="glyph">»</span><span><b>Run</b><small>Accelerated quadruped stride</small></span></button>
+          <button class="action" data-mode="chase" type="button"><span class="glyph">↗</span><span><b>Chase car</b><small>Flank and close distance</small></span></button>
+          <button class="action" data-mode="bite" type="button"><span class="glyph">⌁</span><span><b>Bite attack</b><small>Lunge, jaw snap, impact</small></span></button>
+          <button class="action" data-mode="bark" type="button"><span class="glyph">◖</span><span><b>Bark / snarl</b><small>Head lift &amp; jaw pulse</small></span></button>
+          <button class="action" data-mode="laugh" type="button"><span class="glyph">≈</span><span><b>Hyena laugh</b><small>Chittering pack display</small></span></button>
+        </div>
+        <div class="control-row">
+          <div class="control-copy"><strong>Coordinated pack</strong><small>Leader + staggered flank roles</small></div>
+          <input class="switch" id="pack-toggle" type="checkbox" checked aria-label="Coordinated pack formation" />
+        </div>
+        <div class="slider-block">
+          <div class="slider-head"><label for="pack-size">Pack size</label><output id="pack-size-value">3 hunters</output></div>
+          <input id="pack-size" type="range" min="1" max="5" step="1" value="3" />
+        </div>
+        <div class="slider-block">
+          <div class="slider-head"><label for="aggression">Pursuit intensity</label><output id="aggression-value">78%</output></div>
+          <input id="aggression" type="range" min="35" max="100" step="1" value="78" />
+        </div>
+        <div class="roster" id="pack-roster" aria-label="Current coordinated pack roles"></div>
+      </section>
+
+      <section class="section">
+        <div class="section-title"><span>Simulation</span><small>LOCAL / PROCEDURAL</small></div>
+        <div class="control-row" style="margin-top:0">
+          <div class="control-copy"><strong>Sound cues</strong><small>Generated bark &amp; chitter tones</small></div>
+          <input class="switch" id="sound-toggle" type="checkbox" aria-label="Enable generated sound cues" />
+        </div>
+        <div class="control-row">
+          <div class="control-copy"><strong>Pause simulation</strong><small>Freeze creature and vehicle motion</small></div>
+          <input class="switch" id="pause-toggle" type="checkbox" aria-label="Pause simulation" />
+        </div>
+        <div class="action-grid" style="margin-top:13px">
+          <button class="action" id="reset-button" type="button"><span class="glyph">↺</span><span><b>Reset hunt</b><small>Restore car &amp; formation</small></span></button>
+          <button class="action" id="export-button" type="button"><span class="glyph">⬇</span><span><b>Export hyena OBJ</b><small>Rig mesh · current pose</small></span></button>
+        </div>
+      </section>
+
+      <div class="scale-card">
+        <div class="scale-head"><span>Scale study</span><b>METERS</b></div>
+        <div class="scale-track"><span class="beast-line"></span><span class="sedan-line"></span></div>
+        <div class="scale-legend"><span><b>Dustmaw</b> · 8.8 m</span><span>Sedan · 4.6 m</span></div>
+        <div class="model-links"><a href="./Assets/dustmaw_hyena.obj" download>↓ Base OBJ mesh</a><a href="./Assets/dustmaw_hyena.mtl" download>Material file</a></div>
+      </div>
+      <footer class="sidebar-foot">RIG · DUSTMAW / PACK-01 &nbsp;·&nbsp; NO EXTERNAL LIBRARIES</footer>
+    </aside>
+
+    <main class="viewer" aria-label="3D hyena pack simulation viewport">
+      <canvas id="scene" aria-label="Interactive 3D view of a giant mechanical hyena pack chasing a car"></canvas>
+      <div class="top-overlay">
+        <div class="scene-title">
+          <div class="eyebrow">FIELD TEST 07 &nbsp; / &nbsp; DRY WASH</div>
+          <strong>Pack behavior &amp; vehicle pursuit</strong>
+          <small>Drag to orbit · scroll to dolly · press 1–6 for actions</small>
+        </div>
+        <div class="live-badge" id="live-badge"><i></i><span id="live-text">SIM LIVE</span></div>
+      </div>
+      <div class="hud" aria-live="polite">
+        <div class="hud-card"><label>Behavior</label><strong id="hud-mode">PACK WALK</strong></div>
+        <div class="hud-card"><label>Hunters</label><strong id="hud-pack">03 / 05</strong></div>
+        <div class="hud-card"><label>Closing speed</label><strong class="hot" id="hud-speed">0.8 m/s</strong></div>
+      </div>
+      <div class="target-panel">
+        <div class="target-head"><span>PREY VEHICLE</span><b id="car-state">MOVING</b></div>
+        <div class="health-track"><div class="health-fill" id="car-health"></div></div>
+        <div class="target-foot"><span>SEDAN / 4.6 M</span><span id="car-health-value">HULL 100%</span></div>
+      </div>
+      <div class="toolbar">
+        <button class="tool-btn" id="camera-reset" type="button" title="Reset camera" aria-label="Reset camera"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2.4 5.7M4 5v6h6"/></svg></button>
+        <button class="tool-btn" id="fullscreen-button" type="button" title="Toggle full screen" aria-label="Toggle full screen"><svg viewBox="0 0 24 24"><path d="M8 4H4v4M16 4h4v4M4 16v4h4M20 16v4h-4"/></svg></button>
+      </div>
+      <div class="bottom-overlay">
+        <div class="hint-card"><kbd>1</kbd> walk <kbd>2</kbd> run <kbd>3</kbd> chase <kbd>4</kbd> bite <kbd>5</kbd> bark <kbd>6</kbd> laugh</div>
+        <div class="camera-card" id="camera-readout">ORBIT CAM · 3/4 VIEW</div>
+      </div>
+      <div class="toast" id="toast" role="status"></div>
+      <div class="error-panel" id="error-panel"><div><h2>3D viewport unavailable</h2><p id="error-message">This demo needs browser WebGL support. Try a current Chromium, Firefox, or Safari browser with hardware acceleration enabled.</p></div></div>
+    </main>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    const canvas = document.getElementById('scene');
+    const ui = {
+      modeChip: document.getElementById('mode-chip'), hudMode: document.getElementById('hud-mode'),
+      hudPack: document.getElementById('hud-pack'), hudSpeed: document.getElementById('hud-speed'),
+      packSize: document.getElementById('pack-size'), packSizeValue: document.getElementById('pack-size-value'),
+      aggression: document.getElementById('aggression'), aggressionValue: document.getElementById('aggression-value'),
+      packToggle: document.getElementById('pack-toggle'), roster: document.getElementById('pack-roster'), soundToggle: document.getElementById('sound-toggle'),
+      pauseToggle: document.getElementById('pause-toggle'), liveBadge: document.getElementById('live-badge'), liveText: document.getElementById('live-text'),
+      carHealth: document.getElementById('car-health'), carHealthValue: document.getElementById('car-health-value'), carState: document.getElementById('car-state'),
+      toast: document.getElementById('toast'), errorPanel: document.getElementById('error-panel'), errorMessage: document.getElementById('error-message'),
+      cameraReadout: document.getElementById('camera-readout')
+    };
+
+    const gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: false }) ||
+               canvas.getContext('experimental-webgl', { antialias: true, alpha: true });
+    if (!gl) {
+      ui.errorPanel.classList.add('visible');
+      return;
+    }
+
+    const vertexShader = `
+      attribute vec3 aPosition;
+      attribute vec3 aNormal;
+      uniform mat4 uMvp;
+      uniform mat4 uModel;
+      uniform mat3 uNormal;
+      varying vec3 vWorld;
+      varying vec3 vNormal;
+      void main() {
+        vec4 world = uModel * vec4(aPosition, 1.0);
+        vWorld = world.xyz;
+        vNormal = normalize(uNormal * aNormal);
+        gl_Position = uMvp * vec4(aPosition, 1.0);
+      }
+    `;
+    const fragmentShader = `
+      precision mediump float;
+      uniform vec3 uColor;
+      uniform vec3 uCamera;
+      uniform float uGlow;
+      uniform float uAlpha;
+      varying vec3 vWorld;
+      varying vec3 vNormal;
+      void main() {
+        vec3 n = normalize(vNormal);
+        vec3 viewDir = normalize(uCamera - vWorld);
+        vec3 keyDir = normalize(vec3(-0.38, 0.82, 0.48));
+        vec3 rimDir = normalize(vec3(0.55, 0.25, -0.8));
+        float diffuse = max(dot(n, keyDir), 0.0);
+        float bounce = max(dot(n, normalize(vec3(0.3, 0.2, 0.7))), 0.0);
+        float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.2);
+        vec3 color = uColor * (0.35 + diffuse * 0.66 + bounce * 0.13);
+        color += uColor * uGlow;
+        color += vec3(0.12, 0.42, 0.45) * rim * 0.16;
+        float fog = smoothstep(34.0, 88.0, distance(uCamera, vWorld));
+        color = mix(color, vec3(0.22, 0.23, 0.21), fog * 0.42);
+        gl_FragColor = vec4(color, uAlpha);
+      }
+    `;
+
+    function compileShader(type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || 'Shader compile failed');
+      return shader;
+    }
+    let program;
+    try {
+      program = gl.createProgram();
+      gl.attachShader(program, compileShader(gl.VERTEX_SHADER, vertexShader));
+      gl.attachShader(program, compileShader(gl.FRAGMENT_SHADER, fragmentShader));
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'Program link failed');
+    } catch (error) {
+      ui.errorPanel.classList.add('visible');
+      ui.errorMessage.innerHTML = 'The WebGL shader could not start. <code></code>';
+      ui.errorMessage.querySelector('code').textContent = String(error.message || error);
+      return;
+    }
+    gl.useProgram(program);
+    const locations = {
+      position: gl.getAttribLocation(program, 'aPosition'), normal: gl.getAttribLocation(program, 'aNormal'),
+      mvp: gl.getUniformLocation(program, 'uMvp'), model: gl.getUniformLocation(program, 'uModel'),
+      normalMatrix: gl.getUniformLocation(program, 'uNormal'), color: gl.getUniformLocation(program, 'uColor'),
+      camera: gl.getUniformLocation(program, 'uCamera'), glow: gl.getUniformLocation(program, 'uGlow'), alpha: gl.getUniformLocation(program, 'uAlpha')
+    };
+
+    function addQuad(positions, indices, a, b, c, d) {
+      const base = positions.length / 3;
+      positions.push(...a, ...b, ...c, ...d);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    function makeMesh(positions, indices, suppliedNormals) {
+      const normals = suppliedNormals || new Array(positions.length).fill(0);
+      if (!suppliedNormals) {
+        for (let i = 0; i < indices.length; i += 3) {
+          const ia = indices[i] * 3, ib = indices[i + 1] * 3, ic = indices[i + 2] * 3;
+          const ax = positions[ib] - positions[ia], ay = positions[ib + 1] - positions[ia + 1], az = positions[ib + 2] - positions[ia + 2];
+          const bx = positions[ic] - positions[ia], by = positions[ic + 1] - positions[ia + 1], bz = positions[ic + 2] - positions[ia + 2];
+          const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+          for (const index of [indices[i], indices[i + 1], indices[i + 2]]) {
+            normals[index * 3] += nx; normals[index * 3 + 1] += ny; normals[index * 3 + 2] += nz;
+          }
+        }
+        for (let i = 0; i < normals.length; i += 3) {
+          const length = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
+          normals[i] /= length; normals[i + 1] /= length; normals[i + 2] /= length;
+        }
+      }
+      const mesh = { positions: new Float32Array(positions), normals: new Float32Array(normals), indices: new Uint16Array(indices) };
+      mesh.positionBuffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positionBuffer); gl.bufferData(gl.ARRAY_BUFFER, mesh.positions, gl.STATIC_DRAW);
+      mesh.normalBuffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normalBuffer); gl.bufferData(gl.ARRAY_BUFFER, mesh.normals, gl.STATIC_DRAW);
+      mesh.indexBuffer = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+      return mesh;
+    }
+    function makeCube() {
+      const p = [], ix = [];
+      addQuad(p, ix, [-.5,-.5,.5], [.5,-.5,.5], [.5,.5,.5], [-.5,.5,.5]);
+      addQuad(p, ix, [.5,-.5,-.5], [-.5,-.5,-.5], [-.5,.5,-.5], [.5,.5,-.5]);
+      addQuad(p, ix, [.5,-.5,.5], [.5,-.5,-.5], [.5,.5,-.5], [.5,.5,.5]);
+      addQuad(p, ix, [-.5,-.5,-.5], [-.5,-.5,.5], [-.5,.5,.5], [-.5,.5,-.5]);
+      addQuad(p, ix, [-.5,.5,.5], [.5,.5,.5], [.5,.5,-.5], [-.5,.5,-.5]);
+      addQuad(p, ix, [-.5,-.5,-.5], [.5,-.5,-.5], [.5,-.5,.5], [-.5,-.5,.5]);
+      return makeMesh(p, ix);
+    }
+    function makeSphere(segments = 18, rings = 12) {
+      const p = [], n = [], ix = [];
+      for (let y = 0; y <= rings; y++) {
+        const v = y / rings, phi = v * Math.PI;
+        for (let x = 0; x <= segments; x++) {
+          const u = x / segments, theta = u * Math.PI * 2;
+          const nx = Math.sin(phi) * Math.cos(theta), ny = Math.cos(phi), nz = Math.sin(phi) * Math.sin(theta);
+          p.push(nx * .5, ny * .5, nz * .5); n.push(nx, ny, nz);
+        }
+      }
+      for (let y = 0; y < rings; y++) for (let x = 0; x < segments; x++) {
+        const a = y * (segments + 1) + x, b = a + segments + 1;
+        ix.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+      return makeMesh(p, ix, n);
+    }
+    function makeCylinder(segments = 18, topRadius = .5, bottomRadius = .5) {
+      const p = [], ix = [];
+      for (let y = 0; y <= 1; y++) {
+        const radius = y ? topRadius : bottomRadius, yy = y ? .5 : -.5;
+        for (let i = 0; i <= segments; i++) {
+          const a = i / segments * Math.PI * 2;
+          p.push(Math.cos(a) * radius, yy, Math.sin(a) * radius);
+        }
+      }
+      for (let i = 0; i < segments; i++) {
+        const a = i, b = i + segments + 1;
+        ix.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+      const bottom = p.length / 3; p.push(0, -.5, 0);
+      const top = p.length / 3; p.push(0, .5, 0);
+      const topStart = segments + 1;
+      for (let i = 0; i < segments; i++) {
+        ix.push(bottom, i + 1, i);
+        ix.push(top, topStart + i, topStart + i + 1);
+      }
+      return makeMesh(p, ix);
+    }
+    function makeFin() {
+      const p = [0,0,.09, -.62,0,.09, -.78,1.45,.04, 0,0,-.09, -.62,0,-.09, -.78,1.45,-.04];
+      const ix = [0,1,2, 5,4,3, 0,3,4, 0,4,1, 1,4,5, 1,5,2, 2,5,3, 2,3,0];
+      return makeMesh(p, ix);
+    }
+
+    const mesh = {
+      cube: makeCube(), sphere: makeSphere(), cylinder: makeCylinder(), cone: makeCylinder(18, 0, .5), fin: makeFin()
+    };
+
+    const M = {
+      identity() { return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]); },
+      multiply(a, b) {
+        const out = new Float32Array(16);
+        for (let col = 0; col < 4; col++) for (let row = 0; row < 4; row++) {
+          out[col * 4 + row] = a[row] * b[col * 4] + a[4 + row] * b[col * 4 + 1] + a[8 + row] * b[col * 4 + 2] + a[12 + row] * b[col * 4 + 3];
+        }
+        return out;
+      },
+      translate(x, y, z) { const m = this.identity(); m[12] = x; m[13] = y; m[14] = z; return m; },
+      scale(x, y, z) { const m = this.identity(); m[0] = x; m[5] = y; m[10] = z; return m; },
+      rx(a) { const c=Math.cos(a),s=Math.sin(a); return new Float32Array([1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]); },
+      ry(a) { const c=Math.cos(a),s=Math.sin(a); return new Float32Array([c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]); },
+      rz(a) { const c=Math.cos(a),s=Math.sin(a); return new Float32Array([c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1]); },
+      perspective(fov, aspect, near, far) {
+        const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far), out = new Float32Array(16);
+        out[0]=f/aspect; out[5]=f; out[10]=(far+near)*nf; out[11]=-1; out[14]=2*far*near*nf; return out;
+      },
+      lookAt(eye, center, up) {
+        let zx=eye[0]-center[0], zy=eye[1]-center[1], zz=eye[2]-center[2];
+        let len=Math.hypot(zx,zy,zz)||1; zx/=len; zy/=len; zz/=len;
+        let xx=up[1]*zz-up[2]*zy, xy=up[2]*zx-up[0]*zz, xz=up[0]*zy-up[1]*zx;
+        len=Math.hypot(xx,xy,xz)||1; xx/=len; xy/=len; xz/=len;
+        const yx=zy*xz-zz*xy, yy=zz*xx-zx*xz, yz=zx*xy-zy*xx;
+        return new Float32Array([xx,yx,zx,0, xy,yy,zy,0, xz,yz,zz,0,
+          -(xx*eye[0]+xy*eye[1]+xz*eye[2]), -(yx*eye[0]+yy*eye[1]+yz*eye[2]), -(zx*eye[0]+zy*eye[1]+zz*eye[2]), 1]);
+      },
+      normal(m) {
+        const a00=m[0], a01=m[4], a02=m[8], a10=m[1], a11=m[5], a12=m[9], a20=m[2], a21=m[6], a22=m[10];
+        const c00=a11*a22-a12*a21, c01=a12*a20-a10*a22, c02=a10*a21-a11*a20;
+        const c10=a02*a21-a01*a22, c11=a00*a22-a02*a20, c12=a01*a20-a00*a21;
+        const c20=a01*a12-a02*a11, c21=a02*a10-a00*a12, c22=a00*a11-a01*a10;
+        const det=a00*c00+a01*c01+a02*c02 || 1;
+        return new Float32Array([c00/det,c10/det,c20/det, c01/det,c11/det,c21/det, c02/det,c12/det,c22/det]);
+      }
+    };
+
+    const palette = {
+      iron: [0.19,0.21,0.20], iron2: [0.28,0.30,0.28], black: [0.075,0.085,0.082], bone: [0.75,0.68,0.56], boneHi: [0.89,0.81,0.68],
+      brown: [0.34,0.22,0.17], brown2: [0.47,0.31,0.23], rust: [0.60,0.27,0.18], teal: [0.17,0.82,0.75], tealDim: [0.11,0.43,0.43],
+      steel: [0.47,0.49,0.45], rubber: [0.075,0.075,0.068], sand: [0.39,0.34,0.27], darkSand: [0.25,0.23,0.19], road: [0.20,0.21,0.20],
+      car: [0.47,0.20,0.14], carHi: [0.67,0.30,0.19], glass: [0.10,0.18,0.19], white: [0.82,0.77,0.62], gold: [0.80,0.49,0.24], orange: [0.95,0.40,0.17]
+    };
+
+    let commands = [];
+    function push(meshRef, model, color, glow=0, alpha=1, kind='world', label='part') {
+      commands.push({ mesh: meshRef, model, color, glow, alpha, kind, label });
+    }
+    function part(parent, meshName, position, rotation, size, color, glow=0, alpha=1, kind='hyena', label='part') {
+      let model = M.multiply(parent, M.translate(position[0], position[1], position[2]));
+      if (rotation) {
+        if (rotation[1]) model = M.multiply(model, M.ry(rotation[1]));
+        if (rotation[0]) model = M.multiply(model, M.rx(rotation[0]));
+        if (rotation[2]) model = M.multiply(model, M.rz(rotation[2]));
+      }
+      model = M.multiply(model, M.scale(size[0], size[1], size[2]));
+      push(mesh[meshName], model, color, glow, alpha, kind, label);
+    }
+    function bodyRoot(x, y, z, yaw, pitch=0) {
+      let root = M.multiply(M.translate(x,y,z), M.ry(yaw));
+      if (pitch) root = M.multiply(root, M.rz(pitch));
+      return root;
+    }
+    function v3(x,y,z) { return [x,y,z]; }
+    function addLimb(parent, x, z, phase, gait, runFold, isFront, side) {
+      const hipY = 1.71;
+      const swing = Math.sin(phase) * gait;
+      const kneeBend = .08 + Math.max(0, Math.sin(phase + .7)) * runFold;
+      const upper = M.multiply(M.multiply(parent, M.translate(x, hipY, z)), M.rz(swing));
+      part(upper, 'sphere', [0,-.43,0], [0,0,0], [.48,.91,.43], isFront ? palette.iron2 : palette.iron, 0, 1, 'hyena', 'upper limb');
+      part(upper, 'sphere', [0,-.10,side*.015], [0,0,0], [.53,.24,.48], isFront ? palette.bone : palette.brown2, 0, 1, 'hyena', 'shoulder cuff');
+      const knee = M.multiply(upper, M.translate(0,-.84,0));
+      part(knee, 'sphere', [0,0,0], [0,0,0], [.33,.34,.34], palette.steel, 0, 1, 'hyena', 'knee joint');
+      const shin = M.multiply(knee, M.rz(kneeBend));
+      part(shin, 'cylinder', [0,-.40,0], [0,0,0], [.31,.83,.31], palette.iron2, 0, 1, 'hyena', 'lower limb');
+      part(shin, 'cube', [.04,-.38,side*.17], [0,0,swing*.10], [.20,.48,.08], palette.boneHi, 0, 1, 'hyena', 'shin armor');
+      const foot = M.multiply(shin, M.translate(.06,-.81,0));
+      part(foot, 'cube', [.18,-.015,0], [0,0,-.03], [.66,.23,.44], palette.iron, 0, 1, 'hyena', 'clawed paw');
+      for (let toe = -1; toe <= 1; toe++) {
+        part(foot, 'cone', [.46,-.045,toe*.13], [0,0,-Math.PI/2], [.12,.26,.10], palette.boneHi, 0, 1, 'hyena', 'claw');
+      }
+    }
+
+    const agentNames = ['MAW-01','MAW-02','MAW-03','MAW-04','MAW-05'];
+    const roleNames = ['LEADER','LEFT FLANK','RIGHT FLANK','REAR GUARD','REAR GUARD'];
+    const state = {
+      mode: 'walk', returnMode: 'walk', modeTime: 0, packSize: 3, pack: true, aggression: .78, paused: false, sound: false,
+      car: { x: 4.2, z: 0, health: 100, initialX: 4.2, shake: 0, moving: true },
+      agents: [], time: 0, camX: 0.5, camYaw: .20, camElev: .285, camDist: 22, attackFlash: 0,
+      lastFrame: 0, fps: 60, toastTimer: 0
+    };
+    function resetState() {
+      state.mode = 'walk'; state.returnMode = 'walk'; state.modeTime = 0; state.time = 0;
+      state.car.x = state.car.initialX; state.car.health = 100; state.car.shake = 0; state.attackFlash = 0;
+      state.agents = agentNames.map((name, i) => ({ name, x: -5.4 - (i ? 1.25 + Math.floor((i-1)/2)*1.1 : 0), z: i===0 ? 0 : (i%2 ? 2.55 : -2.55), yaw: 0, phase: i*1.7, attack: 0, attackCooldown: .5+i*.21, bark: 0, laugh: 0, bob: 0, gait: .12, vx: 0, vz: 0 }));
+      ui.pauseToggle.checked = false; state.paused = false; syncUI();
+    }
+    resetState();
+
+    function modeLabel(mode) {
+      return ({walk:'PACK WALK', run:'PACK RUN', chase:'CAR CHASE', bite:'BITE ATTACK', bark:'BARK / SNARL', laugh:'HYENA LAUGH'})[mode] || String(mode).toUpperCase();
+    }
+    function toast(text) {
+      ui.toast.textContent = text; ui.toast.classList.add('show'); state.toastTimer = 2.0;
+    }
+    function syncUI() {
+      document.querySelectorAll('[data-mode]').forEach(button => button.classList.toggle('active', button.dataset.mode === state.mode));
+      ui.modeChip.textContent = state.mode === 'walk' ? 'STALK / FORMATION' : modeLabel(state.mode);
+      ui.hudMode.textContent = modeLabel(state.mode);
+      ui.hudPack.textContent = `${String(state.packSize).padStart(2,'0')} / 05`;
+      ui.packSize.value = state.packSize; ui.packSizeValue.textContent = `${state.packSize} hunter${state.packSize === 1 ? '' : 's'}`;
+      ui.aggression.value = Math.round(state.aggression*100); ui.aggressionValue.textContent = `${Math.round(state.aggression*100)}%`;
+      ui.packToggle.checked = state.pack; ui.pauseToggle.checked = state.paused; ui.soundToggle.checked = state.sound;
+      ui.roster.replaceChildren();
+      for (let i = 0; i < state.packSize; i++) {
+        const role = document.createElement('span');
+        role.textContent = `${String(i+1).padStart(2,'0')} · ${state.pack ? roleNames[i] : 'SOLO'}`;
+        ui.roster.appendChild(role);
+      }
+      ui.liveBadge.classList.toggle('paused', state.paused); ui.liveText.textContent = state.paused ? 'SIM PAUSED' : 'SIM LIVE';
+    }
+
+    let audioContext = null;
+    function soundCue(kind) {
+      if (!state.sound) return;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioContext ||= new AC();
+        if (audioContext.state === 'suspended') audioContext.resume();
+        const count = kind === 'laugh' ? 5 : (kind === 'bark' ? 2 : 1);
+        for (let i = 0; i < count; i++) {
+          const start = audioContext.currentTime + i * (kind === 'laugh' ? .16 : .09);
+          const osc = audioContext.createOscillator();
+          const gain = audioContext.createGain();
+          const filter = audioContext.createBiquadFilter();
+          osc.type = kind === 'laugh' ? 'triangle' : 'sawtooth';
+          const base = kind === 'laugh' ? 88 + (i%2)*28 : (kind === 'bite' ? 53 : 67);
+          osc.frequency.setValueAtTime(base, start);
+          osc.frequency.exponentialRampToValueAtTime(kind === 'laugh' ? base*.72 : base*.55, start + .14);
+          filter.type = 'lowpass'; filter.frequency.value = kind === 'laugh' ? 520 : 340;
+          gain.gain.setValueAtTime(.0001, start); gain.gain.exponentialRampToValueAtTime(.065, start + .018);
+          gain.gain.exponentialRampToValueAtTime(.0001, start + (kind === 'laugh' ? .13 : .22));
+          osc.connect(filter); filter.connect(gain); gain.connect(audioContext.destination); osc.start(start); osc.stop(start + .24);
+        }
+      } catch (error) { console.debug('Audio cue skipped', error); }
+    }
+
+    function triggerMode(mode) {
+      if (['bark','laugh','bite'].includes(mode)) {
+        if (!['bark','laugh','bite'].includes(state.mode)) state.returnMode = state.mode;
+        state.mode = mode; state.modeTime = 0;
+        if (mode === 'bite') {
+          state.attackFlash = 1;
+          state.car.health = Math.max(0, state.car.health - (state.car.health > 0 ? 12 : 0));
+          state.car.shake = .8;
+          state.agents.forEach((agent, i) => { agent.attack = 1; agent.attackCooldown = .8 + i*.16; });
+        }
+        soundCue(mode); syncUI();
+        toast(mode === 'bite' ? 'Pack strike · vehicle hull damaged' : mode === 'bark' ? 'Pack vocalization · bark / warning display' : 'Pack vocalization · chittering laugh');
+      } else {
+        state.mode = mode; state.returnMode = mode; state.modeTime = 0;
+        if (mode === 'chase') toast('Hunt engaged · flankers are coordinating on the sedan');
+        else if (mode === 'run') toast('Pack run · gait speed increased');
+        else toast('Stalking gait · pack formation maintained');
+        syncUI();
+      }
+    }
+    document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => triggerMode(button.dataset.mode)));
+    ui.packSize.addEventListener('input', () => { state.packSize = Number(ui.packSize.value); syncUI(); });
+    ui.aggression.addEventListener('input', () => { state.aggression = Number(ui.aggression.value)/100; syncUI(); });
+    ui.packToggle.addEventListener('change', () => { state.pack = ui.packToggle.checked; toast(state.pack ? 'Pack coordination enabled' : 'Independent pursuit enabled'); });
+    ui.soundToggle.addEventListener('change', () => { state.sound = ui.soundToggle.checked; if (state.sound) { soundCue('bark'); toast('Procedural sound cues enabled'); } });
+    ui.pauseToggle.addEventListener('change', () => { state.paused = ui.pauseToggle.checked; syncUI(); });
+    document.getElementById('reset-button').addEventListener('click', () => { resetState(); toast('Hunt reset · prey vehicle repaired'); });
+    document.getElementById('camera-reset').addEventListener('click', resetCamera);
+    document.getElementById('fullscreen-button').addEventListener('click', () => {
+      const viewer = document.querySelector('.viewer');
+      if (!document.fullscreenElement) viewer.requestFullscreen?.(); else document.exitFullscreen?.();
+    });
+
+    let pointer = null;
+    canvas.addEventListener('pointerdown', event => { pointer = { id:event.pointerId, x:event.clientX, y:event.clientY }; canvas.setPointerCapture(event.pointerId); canvas.classList.add('dragging'); });
+    canvas.addEventListener('pointermove', event => {
+      if (!pointer || pointer.id !== event.pointerId) return;
+      const dx = event.clientX - pointer.x, dy = event.clientY - pointer.y;
+      state.camYaw += dx * .006; state.camElev = Math.max(.12, Math.min(.78, state.camElev - dy*.004));
+      pointer.x = event.clientX; pointer.y = event.clientY;
+      ui.cameraReadout.textContent = `ORBIT CAM · ${Math.round(state.camYaw*57.3)}° / ${state.camDist.toFixed(0)} M`;
+    });
+    const stopPointer = () => { pointer = null; canvas.classList.remove('dragging'); };
+    canvas.addEventListener('pointerup', stopPointer); canvas.addEventListener('pointercancel', stopPointer);
+    canvas.addEventListener('wheel', event => { event.preventDefault(); state.camDist = Math.max(13, Math.min(34, state.camDist + event.deltaY*.018)); }, {passive:false});
+    function resetCamera() { state.camYaw = .20; state.camElev = .285; state.camDist = 22; toast('Camera reset · three-quarter field view'); }
+
+    window.addEventListener('keydown', event => {
+      if (event.target && /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
+      const modes = { '1':'walk', '2':'run', '3':'chase', '4':'bite', '5':'bark', '6':'laugh' };
+      if (modes[event.key]) triggerMode(modes[event.key]);
+      if (event.code === 'Space') { event.preventDefault(); state.paused = !state.paused; syncUI(); }
+      if (event.key.toLowerCase() === 'r') { resetState(); toast('Hunt reset'); }
+    });
+
+    function desiredFormation(index, now) {
+      const mode = state.mode;
+      let gap = mode === 'walk' ? 8.8 : mode === 'run' ? 7.3 : mode === 'chase' ? 6.15 : mode === 'bite' ? 5.55 : 8.5;
+      const leadX = state.car.x - gap;
+      const drift = mode === 'walk' ? Math.sin(now*.42)*.55 : 0;
+      if (!state.pack) {
+        return { x: leadX - index*1.9 + drift, z: (index-(state.packSize-1)/2)*.6 + state.car.z, yaw: 0 };
+      }
+      const slots = [
+        [0,0], [-1.25,2.65], [-1.25,-2.65], [-3.05,1.15], [-3.05,-1.15]
+      ];
+      const slot = slots[index] || [-index*1.6,0];
+      let z = state.car.z + slot[1];
+      let x = leadX + slot[0] + drift;
+      if (mode === 'chase' || mode === 'bite') {
+        const flankPull = index === 1 ? .12 : index === 2 ? -.12 : 0;
+        z += flankPull;
+      }
+      const dx = state.car.x - x, dz = state.car.z - z;
+      const yaw = Math.atan2(-dz, Math.max(.01, dx));
+      return { x, z, yaw };
+    }
+
+    function updateSimulation(dt) {
+      if (state.paused) return;
+      state.time += dt;
+      state.modeTime += dt;
+      if (state.toastTimer > 0) { state.toastTimer -= dt; if (state.toastTimer <= 0) ui.toast.classList.remove('show'); }
+      if (state.attackFlash > 0) state.attackFlash = Math.max(0, state.attackFlash - dt*2.4);
+      if (state.car.shake > 0) state.car.shake = Math.max(0, state.car.shake - dt*1.8);
+      if (state.mode === 'chase' && state.car.health > 0) {
+        state.car.x += dt * (.28 + state.aggression*.28);
+      }
+      const transientDuration = state.mode === 'bark' ? 1.65 : state.mode === 'laugh' ? 2.25 : state.mode === 'bite' ? 1.45 : Infinity;
+      if (state.modeTime > transientDuration) {
+        state.mode = state.returnMode || 'walk'; state.modeTime = 0; syncUI();
+      }
+
+      const moveSpeed = state.mode === 'walk' ? 1.05 : state.mode === 'run' ? 3.5 + state.aggression*1.3 : state.mode === 'chase' ? 4.3 + state.aggression*2.1 : 1.25;
+      for (let i = 0; i < state.packSize; i++) {
+        const agent = state.agents[i], goal = desiredFormation(i, state.time);
+        const oldX = agent.x, oldZ = agent.z;
+        const dx = goal.x-agent.x, dz = goal.z-agent.z, dist = Math.hypot(dx,dz);
+        const maxStep = moveSpeed*dt;
+        if (dist > .01) {
+          const step = Math.min(dist, maxStep);
+          agent.x += dx/dist*step; agent.z += dz/dist*step;
+        }
+        agent.vx = (agent.x-oldX)/Math.max(dt,.001); agent.vz = (agent.z-oldZ)/Math.max(dt,.001);
+        const desiredYaw = state.pack ? goal.yaw : 0;
+        let turn = desiredYaw-agent.yaw; while (turn > Math.PI) turn-=Math.PI*2; while (turn < -Math.PI) turn+=Math.PI*2;
+        agent.yaw += turn * Math.min(1,dt*3.2);
+        const speedAmount = Math.min(1, Math.hypot(agent.vx,agent.vz)/(moveSpeed*.62 || 1));
+        agent.gait += ((state.mode === 'walk' ? .22 : state.mode === 'run' || state.mode === 'chase' ? .52 : .12) - agent.gait)*Math.min(1,dt*3);
+        agent.phase += dt*(state.mode === 'walk' ? 3.4 : state.mode === 'run' || state.mode === 'chase' ? 7.0 : 2.0);
+        agent.bob = Math.abs(Math.sin(agent.phase*2)) * agent.gait * .11;
+        agent.attack = Math.max(0, agent.attack-dt*1.5);
+        agent.attackCooldown -= dt;
+        agent.bark = 0; agent.laugh = 0;
+        if (state.mode === 'bark') {
+          const local = state.modeTime - i*.17;
+          agent.bark = local > 0 ? Math.max(0, Math.sin(local*13))*Math.exp(-local*.65) : 0;
+        }
+        if (state.mode === 'laugh') {
+          const local = state.modeTime - i*.13;
+          agent.laugh = local > 0 ? Math.max(0, Math.sin(local*19)) * Math.min(1,Math.max(0,(2.1-local)*1.7)) : 0;
+        }
+        if (state.mode === 'bite') {
+          const local = state.modeTime - i*.15;
+          agent.attack = local > 0 ? Math.max(agent.attack,Math.max(0,Math.sin(local*8))*Math.min(1,Math.max(0,(1.5-local)*2))) : agent.attack;
+        }
+        const attackSlot = i === 0 ? state.car.x-5.7 : state.car.x-7.0;
+        if (state.mode === 'chase' && i < 3 && agent.attackCooldown <= 0 && Math.abs(agent.x-attackSlot) < 1.15 && Math.abs(agent.z-state.car.z) < 3.7) {
+          agent.attack = .95; agent.attackCooldown = 1.25 + i*.17;
+          state.car.health = Math.max(0,state.car.health-3.5); state.car.shake = .48; state.attackFlash = .8;
+        }
+      }
+      const leader = state.agents[0];
+      const targetX = state.car.x - (state.mode === 'chase' || state.mode === 'bite' ? 2.1 : 2.6);
+      state.camX += (targetX-state.camX)*Math.min(1,dt*1.1);
+      const speedRead = state.mode === 'walk' ? .8 : state.mode === 'run' ? moveSpeed : state.mode === 'chase' ? moveSpeed : state.mode === 'bite' ? 2.1 : 0;
+      ui.hudSpeed.textContent = `${speedRead.toFixed(1)} m/s`;
+      ui.carHealth.style.width = `${state.car.health}%`;
+      ui.carHealthValue.textContent = `HULL ${Math.round(state.car.health)}%`;
+      ui.carState.textContent = state.car.health <= 0 ? 'DISABLED' : state.mode === 'chase' ? 'FLEEING' : state.car.health < 70 ? 'DAMAGED' : 'MOVING';
+      ui.carState.style.color = state.car.health <= 0 ? '#f26b58' : '';
+    }
+
+    function buildEnvironment() {
+      const I = M.identity();
+      part(I,'cube',[0,-.47,0],[0,0,0],[140,.94,80],palette.sand,0,1,'world','desert floor');
+      part(I,'cube',[0,.055,0],[0,0,0],[140,.11,10],palette.road,0,1,'world','road');
+      part(I,'cube',[0,.112,4.9],[0,0,0],[140,.12,.12],palette.iron,0,1,'world','road edge');
+      part(I,'cube',[0,.112,-4.9],[0,0,0],[140,.12,.12],palette.iron,0,1,'world','road edge');
+      const base = Math.floor((state.camX-45)/7)*7;
+      for (let x=base; x<state.camX+55; x+=7) {
+        part(I,'cube',[x,.116,0],[0,0,0],[2.45,.018,.16],[.63,.56,.42],0,1,'world','lane dash');
+      }
+      // Sparse, low roadside rock forms establish a dusty wash without distracting from the rig.
+      for (let side of [-1,1]) {
+        for (let i=0; i<8; i++) {
+          const x = state.camX - 28 + i*8.4 + (side<0?2:0);
+          const h = .45 + ((i*7)%5)*.16;
+          part(I,'cone',[x,h*.42,side*(7.2+(i%3)*1.1)],[0,0,((i%2)*.18-.09)],[1.7,h,1.1], i%2?palette.darkSand:palette.sand,0,1,'world','wash rock');
+        }
+      }
+    }
+
+    function buildCar() {
+      const wobble = state.car.shake > 0 ? Math.sin(state.time*42)*state.car.shake*.13 : 0;
+      const root = M.translate(state.car.x+wobble,.12,state.car.z);
+      part(root,'cube',[0,.72,0],[0,0,0],[4.55,.68,1.95],palette.carHi,0,1,'car','sedan body');
+      part(root,'cube',[1.20,1.02,0],[0,0,-.025],[1.98,.31,1.86],palette.car,0,1,'car','hood');
+      part(root,'cube',[-.28,1.28,0],[0,0,0],[2.20,.82,1.56],palette.glass,0,1,'car','glass canopy');
+      part(root,'cube',[-.25,1.69,0],[0,0,0],[2.18,.12,1.61],palette.iron2,0,1,'car','roof rail');
+      for (const side of [-1,1]) {
+        part(root,'cube',[-.33,1.31,side*.796],[0,0,0],[1.82,.48,.035],palette.glass,0,1,'car','side window');
+        part(root,'cube',[1.0,.98,side*.984],[0,0,0],[.88,.20,.045],palette.iron,0,1,'car','door trim');
+        part(root,'cube',[2.23,.82,side*.68],[0,0,0],[.12,.20,.30],palette.white,.24,1,'car','headlamp');
+        part(root,'cube',[-2.25,.82,side*.70],[0,0,0],[.10,.19,.30],palette.orange,.18,1,'car','tail lamp');
+        const wheel = M.multiply(root,M.translate(1.42,.43,side*1.02));
+        part(wheel,'cylinder',[0,0,0],[side*Math.PI/2,0,0],[.88,.31,.88],palette.rubber,0,1,'car','tire');
+        part(wheel,'cylinder',[0,0,side*.17],[side*Math.PI/2,0,0],[.44,.34,.44],palette.steel,.02,1,'car','rim');
+        part(wheel,'cylinder',[0,0,side*.185],[side*Math.PI/2,0,0],[.16,.36,.16],palette.iron,0,1,'car','hub');
+        const rearWheel = M.multiply(root,M.translate(-1.40,.43,side*1.02));
+        part(rearWheel,'cylinder',[0,0,0],[side*Math.PI/2,0,0],[.88,.31,.88],palette.rubber,0,1,'car','tire');
+        part(rearWheel,'cylinder',[0,0,side*.17],[side*Math.PI/2,0,0],[.44,.34,.44],palette.steel,.02,1,'car','rim');
+      }
+      part(root,'cube',[2.28,.54,0],[0,0,0],[.22,.25,1.75],palette.iron,0,1,'car','front bumper');
+      part(root,'cube',[-2.28,.54,0],[0,0,0],[.20,.24,1.75],palette.iron,0,1,'car','rear bumper');
+      if (state.attackFlash > 0) {
+        for (let i=0; i<7; i++) {
+          const a = state.time*8 + i*Math.PI*2/7;
+          const r = .4 + (1-state.attackFlash)*.9;
+          part(root,'sphere',[-1.75+Math.cos(a)*r,1.0+Math.sin(a)*r*.55,.98],[0,0,0],[.10*state.attackFlash,.10*state.attackFlash,.10*state.attackFlash],palette.orange,1.1,Math.min(1,state.attackFlash*1.3),'fx','impact spark');
+        }
+      }
+    }
+
+    function buildHyena(agent, index, forcedPose=false) {
+      const p = palette;
+      const gait = forcedPose ? 0 : agent.gait;
+      const attack = forcedPose ? 0 : agent.attack;
+      const bark = forcedPose ? 0 : agent.bark;
+      const laugh = forcedPose ? 0 : agent.laugh;
+      const phase = forcedPose ? 0 : agent.phase;
+      const bodyPitch = attack*.065 - bark*.035;
+      const root = bodyRoot(agent.x, .18 + (forcedPose?0:agent.bob), agent.z, agent.yaw, bodyPitch);
+      const near = 1, far = -1;
+      const headNod = attack*.10 + bark*.16 - laugh*.07 + Math.sin(phase*.5)*.025;
+      const head = M.multiply(M.multiply(root,M.translate(2.22,2.24,0)),M.rz(headNod));
+
+      // Exposed dark chassis and layered shoulder/hip armor.
+      part(root,'sphere',[0,2.03,0],[0,0,0],[4.05,1.34,1.68],p.iron,0,1,'hyena','armored torso');
+      part(root,'sphere',[1.18,2.14,0],[0,0,0],[1.95,1.42,1.75],p.iron2,0,1,'hyena','shoulder assembly');
+      part(root,'sphere',[-1.17,2.08,0],[0,0,0],[1.92,1.20,1.60],p.iron,0,1,'hyena','hip chassis');
+      part(root,'sphere',[0,1.52,0],[0,0,0],[2.35,.48,1.10],p.black,0,1,'hyena','belly plating');
+      for (const side of [-1,1]) {
+        part(root,'sphere',[.68,2.28,side*.74],[0,0,0],[1.38,.80,.40],side>0?p.bone:p.boneHi,0,1,'hyena','shoulder shell');
+        part(root,'sphere',[-.93,2.25,side*.67],[0,0,0],[1.25,.66,.40],side>0?p.bone:p.boneHi,0,1,'hyena','hip shell');
+        part(root,'cube',[.35,2.75,side*.46],[0,0,.07],[1.05,.22,.54],p.brown2,0,1,'hyena','back armor ridge');
+        part(root,'cube',[-.82,2.69,side*.42],[0,0,-.03],[.95,.22,.51],p.brown,0,1,'hyena','hip ridge');
+        // Mottled plate marks recall the pale, spotted concept armor.
+        const spots = side > 0 ? [[-.98,2.42,.97],[ -.48,2.06,.99],[.18,2.48,1.0],[.94,2.14,.99]] : [[-.98,2.42,-.97],[-.48,2.06,-.99],[.18,2.48,-1.0],[.94,2.14,-.99]];
+        spots.forEach((s,j)=>part(root,'sphere',s,[0,0,(j%2)*.12],[.28,.17,.07],j%2?p.brown:p.iron,0,1,'hyena','armor mottling'));
+        // Circular exposed hub / wheel detail on each flank.
+        const hub = M.multiply(root,M.translate(-.32,2.00,side*.91));
+        part(hub,'cylinder',[0,0,0],[side*Math.PI/2,0,0],[1.08,.27,1.08],p.rubber,0,1,'hyena','flank wheel');
+        part(hub,'cylinder',[0,0,side*.15],[side*Math.PI/2,0,0],[.78,.30,.78],p.steel,.03,1,'hyena','hub ring');
+        part(hub,'cylinder',[0,0,side*.18],[side*Math.PI/2,0,0],[.52,.34,.52],p.iron,0,1,'hyena','hub plate');
+        part(hub,'cylinder',[0,0,side*.20],[side*Math.PI/2,0,0],[.16,.37,.16],p.teal,.48,1,'hyena','hub lamp');
+        for (let bolt=0; bolt<6; bolt++) {
+          const a=bolt*Math.PI/3;
+          part(hub,'sphere',[Math.cos(a)*.34,Math.sin(a)*.34,side*.205],[0,0,0],[.055,.055,.045],p.boneHi,0,1,'hyena','hub bolt');
+        }
+      }
+
+      // Layered dorsal blades: swept-back, blade-like armor fins.
+      const fins = [ [-1.25,1.0],[-.62,1.33],[.05,1.55],[.73,1.37],[1.30,1.05] ];
+      fins.forEach((fin,i) => {
+        for (const side of [-1,1]) {
+          const z=side*.28;
+          part(root,'fin',[fin[0],2.68,z],[0,0,(i-2)*-.08],[.84,fin[1],1], i<2?p.brown2:p.brown,0,1,'hyena','dorsal blade');
+          part(root,'fin',[fin[0]+.08,2.78,z+side*.105],[0,0,(i-2)*-.08],[.42,fin[1]*.78,.55],p.bone,0,1,'hyena','blade highlight');
+        }
+      });
+      // Top armor plates and raised cable ribs.
+      for (let i=0;i<4;i++) {
+        part(root,'cube',[.83-i*.58,2.74,0],[0,0,(i%2?-.05:.05)],[.48,.24,1.15],i%2?p.bone:p.boneHi,0,1,'hyena','dorsal plate');
+        for (const side of [-1,1]) part(root,'cylinder',[.86-i*.58,2.76,side*.42],[Math.PI/2,0,0],[.09,.72,.09],p.iron,0,1,'hyena','back cable');
+      }
+
+      // Neck, wolfish armored mask, cyan optics and red crown stripe.
+      part(root,'sphere',[2.03,2.25,0],[0,0,.08],[1.17,1.02,1.23],p.iron,0,1,'hyena','neck core');
+      part(head,'sphere',[.54,.23,0],[0,0,0],[1.13,.90,1.02],p.iron2,0,1,'hyena','skull');
+      part(head,'sphere',[.92,-.02,0],[0,0,-.04],[.94,.52,.72],p.black,0,1,'hyena','muzzle');
+      part(head,'cube',[1.15,.05,0],[0,0,-.02],[.84,.32,.56],p.iron,0,1,'hyena','nose bridge');
+      part(head,'sphere',[1.50,.10,0],[0,0,0],[.30,.22,.40],p.black,.02,1,'hyena','nose');
+      part(head,'cube',[.62,-.40,0],[0,0,0],[.82,.12,.50],p.boneHi,0,1,'hyena','chin plate');
+      // Side cheeks and eye sockets.
+      for (const side of [-1,1]) {
+        part(head,'sphere',[.33,.05,side*.43],[0,0,side*.12],[.56,.48,.20],p.bone,0,1,'hyena','cheek armor');
+        part(head,'cube',[.74,.35,side*.39],[0,0,side*.18],[.49,.20,.09],p.rust,.10,1,'hyena','red brow');
+        part(head,'sphere',[.75,.22,side*.438],[0,0,side*.10],[.31,.105,.065],p.teal,.78,1,'hyena','cyan eye');
+        part(head,'cone',[.12,.83,side*.40],[0,0,-.13],[.48,.95,.40],p.iron2,0,1,'hyena','ear blade');
+        part(head,'cone',[.18,.86,side*.40],[0,0,-.13],[.23,.70,.20],p.bone,0,1,'hyena','ear inset');
+        for (let tooth=0; tooth<3; tooth++) part(head,'cone',[1.03+tooth*.20,-.24,side*(.20+tooth*.025)],[0,0,Math.PI],[.085,.22,.075],p.boneHi,0,1,'hyena','upper fang');
+      }
+      // Articulated lower jaw. It opens for snarls, laughs and the bite strike.
+      const jawOpen = Math.max(attack*.78, bark*.55, laugh*(.28+.12*Math.sin(state.time*21)));
+      const jaw = M.multiply(M.multiply(head,M.translate(.80,-.34,0)),M.rz(-jawOpen));
+      part(jaw,'cube',[.43,-.03,0],[0,0,-.03],[1.02,.22,.52],p.iron2,0,1,'hyena','hinged lower jaw');
+      part(jaw,'cube',[.77,-.005,0],[0,0,0],[.25,.13,.42],p.boneHi,0,1,'hyena','jaw edge');
+      for (const side of [-1,1]) for (let tooth=0; tooth<2; tooth++) {
+        part(jaw,'cone',[.24+tooth*.33,.09,side*.18],[0,0,0],[.075,.20,.07],p.boneHi,0,1,'hyena','lower fang');
+      }
+      part(head,'cube',[.65,-.24,0],[0,0,0],[.62,.08,.38],p.black,.02,1,'hyena','mouth cavity');
+      // Little rivets on mask, shoulders and ribs.
+      for (const side of [-1,1]) {
+        for (let k=0;k<4;k++) part(root,'sphere',[.58-k*.48,2.52,side*.87],[0,0,0],[.075,.075,.055],p.gold,.06,1,'hyena','armor rivet');
+        for (let rib=0;rib<3;rib++) part(root,'cylinder',[.13-rib*.36,1.92,side*.82],[0,0,.12],[.10,.78,.10],p.bone,0,1,'hyena','rib strut');
+      }
+
+      // Four articulated legs, offset in a diagonal trot for stable pack movement.
+      const runFold = state.mode === 'run' || state.mode === 'chase' ? .30 : .10;
+      addLimb(root,1.18,.68,phase,gait,runFold,true,1);
+      addLimb(root,1.18,-.68,phase+Math.PI,gait,runFold,true,-1);
+      addLimb(root,-1.32,.66,phase+Math.PI,gait,runFold,false,1);
+      addLimb(root,-1.32,-.66,phase,gait,runFold,false,-1);
+
+      // Segmented counterbalancing tail with a spade-shaped tip.
+      let tail = M.multiply(root,M.translate(-2.05,2.25,0));
+      const tailWag = laugh*.24 + bark*.10 + Math.sin(phase*.8)*.09;
+      for (let i=0;i<5;i++) {
+        const angle = -.18 + tailWag + i*.075;
+        tail = M.multiply(tail,M.rz(angle));
+        part(tail,'cylinder',[-.31,-.03,0],[0,0,Math.PI/2],[.20,.72,.20],i%2?p.bone:p.iron2,0,1,'hyena','tail segment');
+        part(tail,'sphere',[-.61,-.03,0],[0,0,0],[.23,.22,.23],p.iron,0,1,'hyena','tail joint');
+        tail = M.multiply(tail,M.translate(-.61,-.03,0));
+      }
+      part(tail,'fin',[-.20,-.02,0],[0,0,-.4],[.42,.52,.48],p.brown2,0,1,'hyena','tail blade');
+
+      // Eye-level cyan status slits on the sides remain visible in the wide pack shot.
+      for (const side of [-1,1]) part(root,'sphere',[1.72,2.53,side*.72],[0,0,0],[.20,.07,.04],p.teal,.65,1,'hyena','neck status light');
+    }
+
+    function renderCommands(viewProjection, cameraPosition) {
+      gl.useProgram(program);
+      gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+      gl.disable(gl.CULL_FACE);
+      gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.uniform3fv(locations.camera,new Float32Array(cameraPosition));
+      let bound = null;
+      for (const cmd of commands) {
+        if (cmd.mesh !== bound) {
+          bound = cmd.mesh;
+          gl.bindBuffer(gl.ARRAY_BUFFER,bound.positionBuffer); gl.enableVertexAttribArray(locations.position); gl.vertexAttribPointer(locations.position,3,gl.FLOAT,false,0,0);
+          gl.bindBuffer(gl.ARRAY_BUFFER,bound.normalBuffer); gl.enableVertexAttribArray(locations.normal); gl.vertexAttribPointer(locations.normal,3,gl.FLOAT,false,0,0);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,bound.indexBuffer);
+        }
+        const mvp=M.multiply(viewProjection,cmd.model);
+        gl.uniformMatrix4fv(locations.mvp,false,mvp);
+        gl.uniformMatrix4fv(locations.model,false,cmd.model);
+        gl.uniformMatrix3fv(locations.normalMatrix,false,M.normal(cmd.model));
+        gl.uniform3fv(locations.color,new Float32Array(cmd.color));
+        gl.uniform1f(locations.glow,cmd.glow); gl.uniform1f(locations.alpha,cmd.alpha);
+        gl.drawElements(gl.TRIANGLES,bound.indices.length,gl.UNSIGNED_SHORT,0);
+      }
+    }
+
+    function frame(nowMs) {
+      const now = nowMs * .001;
+      let dt = state.lastFrame ? Math.min(.04,Math.max(0,now-state.lastFrame)) : .016;
+      state.lastFrame = now;
+      updateSimulation(dt);
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio||1,1.8);
+      const width = Math.max(1,Math.round(rect.width*dpr)), height = Math.max(1,Math.round(rect.height*dpr));
+      if (canvas.width!==width || canvas.height!==height) { canvas.width=width; canvas.height=height; }
+      gl.viewport(0,0,width,height);
+      const target=[state.camX,1.35,0];
+      const horizontal=state.camDist*Math.cos(state.camElev);
+      const eye=[target[0]+Math.sin(state.camYaw)*horizontal,target[1]+state.camDist*Math.sin(state.camElev),target[2]+Math.cos(state.camYaw)*horizontal];
+      const projection=M.perspective(48*Math.PI/180,width/height,.1,180);
+      const view=M.lookAt(eye,target,[0,1,0]);
+      const vp=M.multiply(projection,view);
+      commands=[];
+      buildEnvironment();
+      buildCar();
+      for (let i=0;i<state.packSize;i++) buildHyena(state.agents[i],i);
+      renderCommands(vp,eye);
+      requestAnimationFrame(frame);
+    }
+
+    function transformPoint(m, p) {
+      const x=p[0],y=p[1],z=p[2];
+      return [m[0]*x+m[4]*y+m[8]*z+m[12],m[1]*x+m[5]*y+m[9]*z+m[13],m[2]*x+m[6]*y+m[10]*z+m[14]];
+    }
+    function colorHex(c) { return c.map(v=>Math.max(0,Math.min(255,Math.round(v*255))).toString(16).padStart(2,'0')).join(''); }
+    function exportOBJ() {
+      const saved=commands;
+      commands=[];
+      const pose={...state.agents[0],x:0,z:0,yaw:0};
+      buildHyena(pose,0);
+      const modelCommands=commands;
+      let obj='# DUSTMAW / procedural mechanical hyena\n# Units: meters. Exported from the standalone Frontier creature demo.\nmtllib dustmaw_hyena.mtl\n';
+      let mtl='# Dustmaw component materials\n';
+      let vertexBase=1, normalBase=1;
+      const materialNames=new Map();
+      modelCommands.forEach((cmd,index)=>{
+        const key=colorHex(cmd.color), material=`mat_${key}`;
+        if (!materialNames.has(key)) { materialNames.set(key,material); mtl+=`newmtl ${material}\nKd ${cmd.color.map(v=>v.toFixed(4)).join(' ')}\nKe ${(cmd.color.map(v=>(v*cmd.glow).toFixed(4))).join(' ')}\nNs 42\n\n`; }
+        obj+=`\ng ${cmd.label.replace(/[^a-z0-9_]+/gi,'_')}_${index}\nusemtl ${material}\n`;
+        const m=cmd.model, normals=M.normal(m);
+        for(let i=0;i<cmd.mesh.positions.length;i+=3){
+          const v=transformPoint(m,[cmd.mesh.positions[i],cmd.mesh.positions[i+1],cmd.mesh.positions[i+2]]);
+          obj+=`v ${v[0].toFixed(5)} ${v[1].toFixed(5)} ${v[2].toFixed(5)}\n`;
+        }
+        for(let i=0;i<cmd.mesh.normals.length;i+=3){
+          const x=cmd.mesh.normals[i],y=cmd.mesh.normals[i+1],z=cmd.mesh.normals[i+2];
+          let nx=normals[0]*x+normals[3]*y+normals[6]*z, ny=normals[1]*x+normals[4]*y+normals[7]*z, nz=normals[2]*x+normals[5]*y+normals[8]*z;
+          const l=Math.hypot(nx,ny,nz)||1; obj+=`vn ${(nx/l).toFixed(5)} ${(ny/l).toFixed(5)} ${(nz/l).toFixed(5)}\n`;
+        }
+        for(let i=0;i<cmd.mesh.indices.length;i+=3){
+          const a=cmd.mesh.indices[i],b=cmd.mesh.indices[i+1],c=cmd.mesh.indices[i+2];
+          const va=vertexBase+a, vb=vertexBase+b, vc=vertexBase+c, na=normalBase+a, nb=normalBase+b, nc=normalBase+c;
+          obj+=`f ${va}//${na} ${vb}//${nb} ${vc}//${nc}\n`;
+        }
+        vertexBase+=cmd.mesh.positions.length/3; normalBase+=cmd.mesh.normals.length/3;
+      });
+      commands=saved;
+      download('dustmaw_hyena.obj',obj,'text/plain');
+      download('dustmaw_hyena.mtl',mtl,'text/plain');
+      toast('OBJ + MTL exported · import as a 3D model');
+    }
+    function download(name,text,type) {
+      const url=URL.createObjectURL(new Blob([text],{type}));
+      const a=document.createElement('a'); a.href=url; a.download=name; a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1200);
+    }
+    document.getElementById('export-button').addEventListener('click',exportOBJ);
+
+    // Keep the viewport self-contained: no CDN, models, textures or server API are required.
+    requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>
