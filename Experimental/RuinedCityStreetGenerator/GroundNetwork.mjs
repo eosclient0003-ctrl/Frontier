@@ -2083,8 +2083,9 @@ export function auditGroundNetwork(network, groundBuilt) {
   };
 }
 
+// Accepts either auditGroundNetwork(...) output or constructGroundNetworkSolids(...).stats for O(1) HUD refresh.
 export function summarizeNetworkForHud(network, audit) {
-  const deg = audit.junctionDegreeCounts || {};
+  const deg = audit.junctionDegreeCounts || audit.junctionsByDegree || {};
   const degText = Object.keys(deg).sort((a, b) => Number(a) - Number(b)).map(k => `${deg[k]}×${k}-way`).join(" · ");
   return {
     roads: network.streets.filter(s => !s.terminal).length,
@@ -2097,6 +2098,11 @@ export function summarizeNetworkForHud(network, audit) {
     vehicleRamps: audit.vehicleRamps,
     lineCracks: audit.lineCracks,
     patterns: new Set(network.blocks.flatMap(b => [b.pavePattern, ...b.lots.map(l => l.apronPattern)])).size,
+    lotsPlaced: network.placedLots.length,
+    lotsRequested: network.specCount,
+    prismCount: audit.prismCount ?? null,
+    triangleCount: audit.triangleCount ?? null,
+    blastLineCracks: audit.blastLineCracks ?? 0,
     bounds: network.bounds
   };
 }

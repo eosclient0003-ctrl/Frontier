@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>3D Ruined City Street Generator — 15 Unique Facades, Radial Glass Shatter, Rebar &amp; Voronoi Physics</title>
+<title>3D Ruined City Street Generator — 24 Facades, Quad Road Network, Paving, Ramps &amp; Voronoi Physics</title>
 <style>
   :root {
     --bg-dark: #0e1116;
@@ -126,6 +126,7 @@
     overflow-y: auto;
   }
   .roster-box strong { color: #dce7f5; }
+  body.ui-hidden .top-bar, body.ui-hidden .side-panel, body.ui-hidden .hud-bar { display: none !important; }
 
   .hud-bar {
     position: fixed; right: 14px; bottom: 14px;
@@ -160,8 +161,8 @@
   <div class="title-wrap">
     <div class="dot"></div>
     <div>
-      <div class="main-title">3D RUINED CITY STREET GENERATOR — 15 UNIQUE ARCHITECTURAL FACADES (UNTEXTURED)</div>
-      <div class="sub-title">Radial Spiderweb Glass Fracture · Blast-Radius Window Shatter · Protruding Bent Rebar · Noisy-Sphere Boolean · Voronoi Rubble Physics</div>
+      <div class="main-title">3D RUINED CITY STREET GENERATOR — 24 FACADES · QUAD ROAD NETWORK (UNTEXTURED)</div>
+      <div class="sub-title">Quad Junctions · Patterned Paving · Pedestrian &amp; Alley Ramps · Line-Crack Banks · Radial Glass · Bent Rebar · Heightfield Rubble Physics</div>
     </div>
   </div>
   <div class="toolbar">
@@ -188,7 +189,22 @@
       <option value="all_15">Showcase All 15 Unique Buildings Along Extended Street</option>
       <option value="all_24">Showcase All 24 Unique Buildings Along Grand Street</option>
     </select>
-    <div class="roster-box" id="activeRosterBox"></div>
+    <div class="roster-box" id="activeRosterBox" style="max-height:132px;overflow-y:auto;"></div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">Ground &amp; Quad Road Network</div>
+    <select class="select-input" id="networkPresetSelect">
+      <option value="boulevard_grid" selected>Boulevard Quad Grid (4-way X + 3-way T)</option>
+      <option value="skew_diagonal">Skewed Grid + Diagonal Avenue (3 / 4 / 5+ way)</option>
+      <option value="curved_crescent">Curved Boulevard + Quad Crossings</option>
+      <option value="seeded_unique">Seeded Unique Ground + Road Network</option>
+    </select>
+    <div class="slider-row" style="margin-top:8px;">
+      <div class="slider-head"><span>Ground Line-Crack Level</span><span id="crackLevelVal">Medium (2)</span></div>
+      <input type="range" id="crackLevelSlider" min="0" max="3" step="1" value="2" />
+    </div>
+    <div class="roster-box" id="networkSummaryBox"></div>
   </div>
 
   <div class="sec">
@@ -234,6 +250,7 @@
     <div class="grid-2" id="camButtons">
       <button class="btn active" data-cam="street">Street Corridor</button>
       <button class="btn" data-cam="aerial">Aerial Overview</button>
+      <button class="btn" data-cam="junction">Junction &amp; Ramps</button>
       <button class="btn" data-cam="glass_rebar">Rebar &amp; Glass Shatter</button>
       <button class="btn" data-cam="cavity">Boolean Cavity</button>
       <button class="btn" data-cam="lobby1">Bldg 1 Ground Lobby</button>
@@ -244,7 +261,11 @@
   <div class="sec">
     <div class="sec-title">Destruction Telemetry</div>
     <div class="stats">
-      <span class="k">Active Buildings</span><span class="v" id="stBldgs">5 (No Roads)</span>
+      <span class="k">Active Buildings</span><span class="v" id="stBldgs">0 / 0 lots</span>
+      <span class="k">Road Network</span><span class="v" id="stNetwork">—</span>
+      <span class="k">Ground Prisms / Tris</span><span class="v" id="stGround">—</span>
+      <span class="k">Ped / Vehicle Ramps</span><span class="v" id="stRamps">—</span>
+      <span class="k">Line Cracks (Blast)</span><span class="v" id="stCracks">—</span>
       <span class="k">Noisy Boolean Spheres</span><span class="v" id="stSpheres">0</span>
       <span class="k">Blast-Damaged Windows</span><span class="v" id="stWindows">0 panes</span>
       <span class="k">Protruding Rebar Bars</span><span class="v" id="stRebar">0 bars</span>
@@ -265,6 +286,14 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { OrbitControls } from "./vendor/OrbitCameraRig.mjs";
 import * as CANNON from "./vendor/RigidBodyPhysics.mjs";
+import { GROUND_LEVELS, GROUND_MATERIAL_SHADES } from "./GroundSurfaceBuilder.mjs";
+import {
+  NETWORK_PRESETS,
+  constructGroundHeightLookup,
+  constructGroundNetworkSolids,
+  planGroundRoadNetwork,
+  summarizeNetworkForHud
+} from "./GroundNetwork.mjs";
 
 /* ========================================================================== */
 /* 1. Deterministic PRNG & 3D Multi-Octave Gradient Noise                     */
@@ -860,6 +889,8 @@ const MATERIAL_SHADES = {
   mullionMetal:    { ext: [0.18, 0.21, 0.25], cut: [0.14, 0.16, 0.19] },
   glass:           { ext: [0.54, 0.78, 0.91], cut: [0.88, 0.96, 1.00] } // Crisp bright frosted glass fracture edge!
 };
+// Ground, road, curb, ramp, and paver palettes share the same untextured vertex-colour merger.
+Object.assign(MATERIAL_SHADES, GROUND_MATERIAL_SHADES);
 
 const FACADE_REGISTRY = [
   // --- ORIGINAL 5 FACADES (#1 - #5) ---
@@ -2023,41 +2054,48 @@ function selectActiveFacadeSpecs(presetMode, seed) {
     chosenDefs = FACADE_REGISTRY.slice(); // Grand showcase: all 24 unique buildings!
   }
 
-  if (chosenDefs.length === 5) {
-    const slots = [
-      { cx: -25.0, cz: -14.0, streetDirZ: +1 },
-      { cx:   0.0, cz: -14.5, streetDirZ: +1 },
-      { cx:  25.0, cz: -14.0, streetDirZ: +1 },
-      { cx: -13.0, cz:  14.5, streetDirZ: -1 },
-      { cx:  14.5, cz:  14.5, streetDirZ: -1 }
-    ];
-    return chosenDefs.map((def, idx) => ({
-      ...def,
-      id: idx,
-      cx: slots[idx].cx,
-      cz: slots[idx].cz,
-      streetDirZ: slots[idx].streetDirZ
-    }));
-  }
-
-  // Multi-building showcase promenade (half north side, half south side, no roads!)
-  const perRow = Math.ceil(chosenDefs.length / 2);
-  const rowGap = 19.5;
-  return chosenDefs.map((def, idx) => {
-    const northRow = idx < perRow;
-    const rowIdx = northRow ? idx : idx - perRow;
-    const cx = (rowIdx - (perRow - 1) / 2) * rowGap;
-    const cz = northRow ? -15.0 : 15.0;
-    return { ...def, id: idx, cx, cz, streetDirZ: northRow ? +1 : -1 };
-  });
+  return chosenDefs.map((def, idx) => ({ ...def, id: idx }));
 }
 
-function constructStreetBuildings(presetMode, seed) {
+// Rigidly places a locally built (+Z-fronting) building onto a yawed street / curve / diagonal lot.
+// 🔴 Shared vertex arrays stay shared through `vertexCache` so welded quad seams never split.
+function transformPolyhedraOntoLot(solids, lot) {
+  const c = Math.cos(lot.yaw), s = Math.sin(lot.yaw);
+  const vertexCache = new Map();
+  const placeVertex = (v) => {
+    let placed = vertexCache.get(v);
+    if (!placed) {
+      placed = [lot.cx + v[0] * c + v[2] * s, v[1], lot.cz - v[0] * s + v[2] * c];
+      vertexCache.set(v, placed);
+    }
+    return placed;
+  };
+  const transformOne = (poly) => {
+    for (const f of poly.faces) f.verts = f.verts.map(placeVertex);
+    if (poly.convexParts) for (const part of poly.convexParts) transformOne(part);
+  };
+  for (const poly of solids) transformOne(poly);
+}
+
+function frontageCardinalLabel(lot) {
+  if (lot.blockCorner === "EDGE" || lot.placementMode === "diagonal_edge") return "EDGE";
+  const ax = Math.abs(lot.frontX), az = Math.abs(lot.frontZ);
+  const skew = Math.abs(Math.sin(lot.yaw * 2)) > 0.18 ? "·skew" : "";
+  if (az >= ax) return (lot.frontZ >= 0 ? "S" : "N") + skew;
+  return (lot.frontX >= 0 ? "E" : "W") + skew;
+}
+
+function constructStreetBuildings(presetMode, seed, network) {
   const solids = [];
-  const specs = selectActiveFacadeSpecs(presetMode, seed);
+  const defs = selectActiveFacadeSpecs(presetMode, seed);
+  const lotBySpec = new Map(network.placedLots.map((lot) => [lot.specIdx, lot]));
   const metaOut = [];
 
-  for (const b of specs) {
+  for (const def of defs) {
+    const lot = lotBySpec.get(def.id);
+    if (!lot) continue;
+    const b = { ...def, cx: 0, cz: 0, streetDirZ: +1 };
+    const startIdx = solids.length;
     const slabT = 0.34;
     const shaftHole = { x0: b.cx - 2.1, x1: b.cx + 2.1, z0: b.cz - 1.9, z1: b.cz + 1.9 };
 
@@ -2125,7 +2163,23 @@ function constructStreetBuildings(presetMode, seed) {
     addElevatorShaft(solids, b.cx, b.cz, 0.24, curY + 2.6, 4.2, 3.8, b.streetDirZ, b.id);
     addParapetAndCrown(solids, b.cx, rcz, rw, rd, curY + slabT, b.code, b.facadeMat, b.id);
 
-    metaOut.push({ ...b, totalH: curY + slabT });
+    const buildingSolids = solids.slice(startIdx);
+    transformPolyhedraOntoLot(buildingSolids, lot);
+    const frontX = Math.sin(lot.yaw), frontZ = Math.cos(lot.yaw);
+    metaOut.push({
+      ...def,
+      cx: lot.cx,
+      cz: lot.cz,
+      yaw: lot.yaw,
+      frontX,
+      frontZ,
+      rightX: Math.cos(lot.yaw),
+      rightZ: -Math.sin(lot.yaw),
+      streetDirZ: frontZ >= 0 ? +1 : -1,
+      frontageLabel: frontageCardinalLabel(lot),
+      lot,
+      totalH: curY + slabT
+    });
   }
 
   return { solids, buildingMeta: metaOut };
@@ -2505,7 +2559,8 @@ function buildMergedBufferGeometry(polyList, rebarDensity = 0, rng = Math.random
       }
 
       // === PROTRUDING STEEL REBAR RODS, SLAB MATS & COLUMN STIRRUP CAGES ON CUT FACES! ===
-      if (rebarDensity > 0.01 && f.cut && !glassItem && poly.structuralRole !== "mullion") {
+      const groundRole = typeof poly.structuralRole === "string" && poly.structuralRole.startsWith("ground");
+      if (rebarDensity > 0.01 && f.cut && !glassItem && !groundRole && poly.structuralRole !== "mullion") {
         let fcx = 0, fcy = 0, fcz = 0;
         let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
         for (const p of vs) {
@@ -2629,7 +2684,8 @@ function polyhedronToCenteredGeometry(poly, rebarDensity = 0, rng = Math.random)
     }
 
     // Protruding snapped rebar tails on fractured Voronoi concrete chunks!
-    if (!glassItem && rebarDensity > 0.05 && f.cut && vol > 0.22 && chunkRebars < 2 && rng() < 0.34 * rebarDensity) {
+    const groundRole = typeof poly.structuralRole === "string" && poly.structuralRole.startsWith("ground");
+    if (!glassItem && !groundRole && rebarDensity > 0.05 && f.cut && vol > 0.22 && chunkRebars < 2 && rng() < 0.34 * rebarDensity) {
       let fcx = 0, fcy = 0, fcz = 0;
       for (const p of vs) { fcx += p[0] - b.cx; fcy += p[1] - b.cy; fcz += p[2] - b.cz; }
       fcx /= vs.length; fcy /= vs.length; fcz /= vs.length;
@@ -2695,14 +2751,8 @@ const fillDir = new THREE.DirectionalLight(0x9dc0e6, 0.55);
 fillDir.position.set(-45, 32, -38);
 scene.add(fillDir);
 
-// Clean Untextured Ground Floor (ZERO roads, ZERO asphalt markings!)
-const groundPlane = new THREE.Mesh(
-  new THREE.PlaneGeometry(340, 220),
-  new THREE.MeshStandardMaterial({ color: 0xaab1ba, roughness: 0.92, metalness: 0.02 })
-);
-groundPlane.rotation.x = -Math.PI / 2;
-groundPlane.receiveShadow = true;
-scene.add(groundPlane);
+// Ground surface comes exclusively from GroundNetwork prisms (subgrade tray, roads, curbs, paving, ramps).
+const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0.03 });
 
 const opaqueMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.10 });
 const glassMat = new THREE.MeshPhysicalMaterial({
@@ -2718,18 +2768,26 @@ const glassMat = new THREE.MeshPhysicalMaterial({
 const previewCutMat = new THREE.MeshStandardMaterial({ color: 0xf08a4b, roughness: 0.65, metalness: 0.10 });
 
 const sceneLayers = {
+  ground: new THREE.Group(),
   intact: new THREE.Group(),
   standingRuin: new THREE.Group(),
   booleanPreview: new THREE.Group(),
   cutters: new THREE.Group(),
   dynamicRubble: new THREE.Group()
 };
-scene.add(sceneLayers.intact, sceneLayers.standingRuin, sceneLayers.booleanPreview, sceneLayers.cutters, sceneLayers.dynamicRubble);
+scene.add(sceneLayers.ground, sceneLayers.intact, sceneLayers.standingRuin, sceneLayers.booleanPreview, sceneLayers.cutters, sceneLayers.dynamicRubble);
 
 let physWorld = null;
 let dynamicBodies = [];
 let ballisticSplinters = [];
 let builtStreet = null;
+let activeNetwork = null;
+let activeGroundBuilt = null;
+let activeGroundLookup = null;
+let activeGroundKey = "";
+let activeGroundBuildMs = 0;
+let activePlanMs = 0;
+let districtPoses = null;
 let activeCutters = [];
 let currentSeed = 20261206;
 let currentView = "ruined";
@@ -2747,6 +2805,14 @@ function clearThreeGroup(grp) {
   }
 }
 
+function lotLocalToWorld(b, lx, ly, lz) {
+  return new THREE.Vector3(
+    b.cx + lx * b.rightX + lz * b.frontX,
+    ly,
+    b.cz + lx * b.rightZ + lz * b.frontZ
+  );
+}
+
 function generateDefaultCutters(buildingMeta, seed, scaleSlider, noiseAmp) {
   const rng = createRng(seed);
   const cutters = [];
@@ -2755,10 +2821,11 @@ function generateDefaultCutters(buildingMeta, seed, scaleSlider, noiseAmp) {
     const radius = Math.max(3.8, b.W * sizeFrac * 0.62);
     const cornerSgnX = rng() < 0.5 ? -1 : 1;
     const heightFrac = 0.28 + 0.54 * rng();
-    const center = new THREE.Vector3(
-      b.cx + cornerSgnX * b.W * (0.28 + 0.22 * rng()),
+    const center = lotLocalToWorld(
+      b,
+      cornerSgnX * b.W * (0.28 + 0.22 * rng()),
       b.totalH * heightFrac,
-      b.cz + b.streetDirZ * b.D * (0.22 + 0.26 * rng())
+      b.D * (0.22 + 0.26 * rng())
     );
     cutters.push(new NoisySphereCutter({
       center,
@@ -2770,10 +2837,11 @@ function generateDefaultCutters(buildingMeta, seed, scaleSlider, noiseAmp) {
 
     if (b.totalH > 32 && buildingMeta.length <= 6 && rng() < 0.72) {
       const r2 = b.W * (0.24 + 0.13 * rng());
-      const c2 = new THREE.Vector3(
-        b.cx - cornerSgnX * b.W * (0.24 + 0.20 * rng()),
+      const c2 = lotLocalToWorld(
+        b,
+        -cornerSgnX * b.W * (0.24 + 0.20 * rng()),
         b.totalH * (heightFrac > 0.55 ? 0.26 + 0.18 * rng() : 0.72 + 0.18 * rng()),
-        b.cz + b.streetDirZ * b.D * (0.18 + 0.25 * rng())
+        b.D * (0.18 + 0.25 * rng())
       );
       cutters.push(new NoisySphereCutter({
         center: c2,
@@ -2787,13 +2855,144 @@ function generateDefaultCutters(buildingMeta, seed, scaleSlider, noiseAmp) {
   return cutters;
 }
 
-function updateActiveRosterBox(meta) {
+function updateActiveRosterBox(meta, network) {
   const box = document.getElementById("activeRosterBox");
   box.innerHTML = meta.map((b, i) => {
     const tag = b.isNew ? "NEW" : "ORIG";
-    return `<div><strong>B${i + 1} [#${b.num} ${tag}]:</strong> ${b.title} (${b.floors}F + ${b.lobbyH.toFixed(1)}m Lobby)</div>`;
+    return `<div><strong>B${i + 1} [#${b.num} ${tag} · ${b.frontageLabel}]:</strong> ${b.title} (${b.floors}F + ${b.lobbyH.toFixed(1)}m Lobby)</div>`;
   }).join("");
-  document.getElementById("stBldgs").textContent = `${meta.length} (No Roads)`;
+  document.getElementById("stBldgs").textContent = `${meta.length} bldgs · ${network.placedLots.length}/${network.specCount} lots`;
+}
+
+function readCrackLevel() {
+  return parseInt(document.getElementById("crackLevelSlider").value, 10) || 0;
+}
+
+function updateGroundHud() {
+  if (!activeNetwork || !activeGroundBuilt) return;
+  const hud = summarizeNetworkForHud(activeNetwork, activeGroundBuilt.stats);
+  const triCount = activeGroundBuilt.stats.triangleCount ?? activeGroundBuilt.prisms.reduce((sum, pr) => sum + pr.faces.reduce((s2, f) => s2 + Math.max(0, f.verts.length - 2), 0), 0);
+  document.getElementById("stNetwork").textContent = `${hud.junctions} J (${hud.junctionBreakdown}) · ${hud.links} links`;
+  document.getElementById("stGround").textContent = `${activeGroundBuilt.prisms.length.toLocaleString()} / ${triCount.toLocaleString()}`;
+  document.getElementById("stRamps").textContent = `${hud.pedRamps} ped / ${hud.vehicleRamps} alley · ${hud.alleys} alleys`;
+  document.getElementById("stCracks").textContent = `${hud.lineCracks} (${hud.blastLineCracks} blast)`;
+  document.getElementById("networkSummaryBox").innerHTML =
+    `<div><strong>${hud.blocks} blocks</strong> · ${hud.patterns} paving patterns · ${hud.junctionBreakdown}</div>` +
+    `<div>Bounds ${hud.bounds.sx.toFixed(0)}×${hud.bounds.sz.toFixed(0)} m · plan ${activePlanMs.toFixed(0)} ms · ground ${activeGroundBuildMs.toFixed(0)} ms</div>`;
+}
+
+function ensureGroundNetworkSolids(crackLevel) {
+  const cutterSig = activeCutters.map((c) => `${c.center.x.toFixed(2)},${c.center.y.toFixed(2)},${c.center.z.toFixed(2)},${c.maxReach.toFixed(2)}`).join(";");
+  const key = `${activeNetwork.presetId}|${activeNetwork.effectivePreset}|${activeNetwork.specCount}|${currentSeed}|${crackLevel}|${cutterSig}`;
+  if (key === activeGroundKey && activeGroundBuilt && activeGroundLookup) return;
+  const tg0 = performance.now();
+  const blastCutters = activeCutters.map((c) => ({ x: c.center.x, y: c.center.y, z: c.center.z, reach: c.maxReach }));
+  activeGroundBuilt = constructGroundNetworkSolids(activeNetwork, currentSeed, { crackLevel, blastCutters });
+  activeGroundLookup = constructGroundHeightLookup(activeNetwork, 0.5);
+  activeGroundBuildMs = performance.now() - tg0;
+  activeGroundKey = key;
+
+  clearThreeGroup(sceneLayers.ground);
+  // Ground crack banks are thin level prisms: receive building shadows, skip redundant paver self-shadow casting.
+  const groundMerged = buildMergedBufferGeometry(activeGroundBuilt.prisms, 0, () => 0.5);
+  if (groundMerged.opaqueGeo) {
+    const groundMesh = new THREE.Mesh(groundMerged.opaqueGeo, groundMat);
+    groundMesh.castShadow = false;
+    groundMesh.receiveShadow = true;
+    sceneLayers.ground.add(groundMesh);
+  }
+  updateGroundHud();
+}
+
+function constructGroundHeightfieldBody(lookup, material) {
+  const { minX, minZ, nx, nz, cellSize, cannonColumns } = lookup;
+  // Cannon Heightfield lies in local XY with +Z height; rotating -90 deg about X maps local +Y to world -Z.
+  const zFlipped = Array.from({ length: nx }, (_, ix) => {
+    const col = cannonColumns[ix];
+    const out = new Array(nz);
+    for (let iz = 0; iz < nz; iz++) out[iz] = col[nz - 1 - iz];
+    return out;
+  });
+  const shape = new CANNON.Heightfield(zFlipped, { elementSize: cellSize });
+  const body = new CANNON.Body({ mass: 0, material });
+  body.addShape(shape);
+  body.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+  body.position.set(minX, 0, minZ + (nz - 1) * cellSize);
+  return body;
+}
+
+function deriveDistrictPoses(network, meta, cutters) {
+  const b = network.bounds;
+  const span = Math.max(b.sx, b.sz);
+  const b0 = meta[0];
+  const c0 = cutters[0]?.center || (b0 ? lotLocalToWorld(b0, b0.W * 0.3, b0.totalH * 0.45, b0.D * 0.35) : new THREE.Vector3(b.cx, 16, b.cz));
+  const host = meta.find((m) => Math.abs(c0.x - m.cx) <= m.W && Math.abs(c0.z - m.cz) <= m.D) || b0;
+  const fx = host ? host.frontX : 0, fz = host ? host.frontZ : 1;
+  const rx = host ? host.rightX : 1, rz = host ? host.rightZ : 0;
+  const frontPt = b0 ? lotLocalToWorld(b0, 0, 0, b0.D * 0.5) : new THREE.Vector3(b.cx, 0, b.cz);
+  const inwardAlong = ((b.cx - frontPt.x) * rx + (b.cz - frontPt.z) * rz) >= 0 ? 1 : -1;
+  const showJunction = network.junctions
+    .filter((jd) => jd.degree >= 3 && jd.quads?.length)
+    .sort((j1, j2) => (j2.degree - j1.degree) || (Math.hypot(j1.center[0] - b.cx, j1.center[1] - b.cz) - Math.hypot(j2.center[0] - b.cx, j2.center[1] - b.cz)))[0];
+  const junctionCenter = showJunction ? showJunction.center : [b.cx, b.cz];
+  return {
+    street: {
+      position: [frontPt.x - rx * inwardAlong * 26 + fx * 13.5, 7.4, frontPt.z - rz * inwardAlong * 26 + fz * 13.5],
+      target: [frontPt.x + rx * inwardAlong * 18 + fx * 1.5, 4.2, frontPt.z + rz * inwardAlong * 18 + fz * 1.5]
+    },
+    aerial: {
+      position: [b.cx - span * 0.55, Math.max(46, span * 0.62), b.cz + span * 0.55],
+      target: [b.cx - span * 0.04, 3.0, b.cz]
+    },
+    junction: {
+      position: [junctionCenter[0] + 5.5, 30, junctionCenter[1] + 6.5],
+      target: [junctionCenter[0], 0.1, junctionCenter[1]]
+    },
+    lobby1: {
+      position: [frontPt.x + fx * 8.0 - rx * 2.2, 2.7, frontPt.z + fz * 8.0 - rz * 2.2],
+      target: [b0 ? b0.cx : b.cx, 2.9, b0 ? b0.cz : b.cz]
+    },
+    cavity: { position: [c0.x + 13, c0.y + 3, c0.z + 15], target: [c0.x, c0.y, c0.z] },
+    glass_rebar: {
+      position: [c0.x + rx * 6.5 + fx * 11.5, Math.max(4.5, c0.y - 1.5), c0.z + rz * 6.5 + fz * 11.5],
+      target: [c0.x - rx * 1.5, c0.y - 0.5, c0.z - rz * 1.5]
+    },
+    rubble: {
+      position: [c0.x + fx * 10 - rx * 5, 3.6, c0.z + fz * 10 - rz * 5],
+      target: [c0.x, Math.max(0.3, GROUND_LEVELS.walkY), c0.z]
+    }
+  };
+}
+
+function applyCameraPose(pose) {
+  if (!pose) return;
+  // Flush any residual orbit/pan inertia first so programmatic poses never drift on the next frame.
+  const dampingWas = orbit.enableDamping;
+  orbit.enableDamping = false;
+  orbit.update();
+  if (pose.position) camera.position.fromArray(pose.position);
+  if (pose.target) orbit.target.fromArray(pose.target);
+  if (pose.fov) { camera.fov = pose.fov; camera.updateProjectionMatrix(); }
+  camera.lookAt(orbit.target);
+  orbit.update();
+  orbit.enableDamping = dampingWas;
+}
+
+function fitSunToDistrict(network) {
+  const b = network.bounds;
+  const half = Math.min(165, Math.max(55, Math.max(b.sx, b.sz) * 0.56));
+  sun.target.position.set(b.cx, 0, b.cz);
+  sun.position.set(b.cx + 56, 88, b.cz + 44);
+  sun.shadow.camera.left = -half;
+  sun.shadow.camera.right = half;
+  sun.shadow.camera.top = half;
+  sun.shadow.camera.bottom = -half;
+  sun.shadow.camera.far = Math.max(260, half * 2.6);
+  sun.shadow.camera.updateProjectionMatrix();
+  if (!sun.target.parent) scene.add(sun.target);
+  const span = Math.max(b.sx, b.sz);
+  scene.fog.density = Math.min(0.0042, 0.85 / Math.max(130, span * 1.45));
+  orbit.maxDistance = Math.max(240, span * 1.6);
 }
 
 function rebuildRuinedStreet({ resetBuildingsAndCutters = true, warmupSteps = 75 } = {}) {
@@ -2805,9 +3004,16 @@ function rebuildRuinedStreet({ resetBuildingsAndCutters = true, warmupSteps = 75
   const rebarDensity = parseFloat(document.getElementById("rebarSlider").value);
   const voronoiDens  = parseInt(document.getElementById("voronoiSlider").value, 10);
 
+  const networkPreset = document.getElementById("networkPresetSelect").value;
+  const crackLevel = readCrackLevel();
+
   if (!builtStreet || resetBuildingsAndCutters) {
-    builtStreet = constructStreetBuildings(presetMode, currentSeed);
-    updateActiveRosterBox(builtStreet.buildingMeta);
+    const defs = selectActiveFacadeSpecs(presetMode, currentSeed);
+    const tp0 = performance.now();
+    activeNetwork = planGroundRoadNetwork(defs, currentSeed, { networkPreset });
+    activePlanMs = performance.now() - tp0;
+    builtStreet = constructStreetBuildings(presetMode, currentSeed, activeNetwork);
+    updateActiveRosterBox(builtStreet.buildingMeta, activeNetwork);
     clearThreeGroup(sceneLayers.intact);
     const intactBuilt = buildMergedBufferGeometry(builtStreet.solids, 0, rng);
     if (intactBuilt.opaqueGeo) {
@@ -2819,7 +3025,11 @@ function rebuildRuinedStreet({ resetBuildingsAndCutters = true, warmupSteps = 75
       sceneLayers.intact.add(new THREE.Mesh(intactBuilt.glassGeo, glassMat));
     }
     activeCutters = generateDefaultCutters(builtStreet.buildingMeta, currentSeed, sphereScale, noiseAmp);
+    districtPoses = deriveDistrictPoses(activeNetwork, builtStreet.buildingMeta, activeCutters);
+    fitSunToDistrict(activeNetwork);
   }
+
+  ensureGroundNetworkSolids(crackLevel);
 
   clearThreeGroup(sceneLayers.standingRuin);
   clearThreeGroup(sceneLayers.booleanPreview);
@@ -2875,9 +3085,9 @@ function rebuildRuinedStreet({ resetBuildingsAndCutters = true, warmupSteps = 75
   physWorld.defaultContactMaterial.restitution = 0.06;
   physWorld.addContactMaterial(new CANNON.ContactMaterial(rockMat, rockMat, { friction: 0.74, restitution: 0.05 }));
 
-  const groundBody = new CANNON.Body({ mass: 0, material: rockMat });
-  groundBody.addShape(new CANNON.Plane());
-  groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+  const groundBody = activeGroundLookup
+    ? constructGroundHeightfieldBody(activeGroundLookup, rockMat)
+    : (() => { const fb = new CANNON.Body({ mass: 0, material: rockMat }); fb.addShape(new CANNON.Plane()); fb.quaternion.setFromEuler(-Math.PI / 2, 0, 0); return fb; })();
   physWorld.addBody(groundBody);
 
   const rawSlabs = [];
@@ -2986,6 +3196,7 @@ function rebuildRuinedStreet({ resetBuildingsAndCutters = true, warmupSteps = 75
 
     dynamicBodies.push({
       body,
+      halfY: hy,
       meshObj,
       initPos: new THREE.Vector3(b.cx, b.cy, b.cz),
       velInit: new THREE.Vector3(pushX, -1.2, pushZ),
@@ -3050,7 +3261,8 @@ function stepPhysicsWorld(steps, dt) {
       const ny = sh.meshObj.position.y + sh.vel.y * dt;
       const nz = sh.meshObj.position.z + sh.vel.z * dt;
 
-      let floorY = 0;
+      const groundY = activeGroundLookup ? activeGroundLookup.sampleY(nx, nz) : 0;
+      let floorY = sh.meshObj.position.y >= groundY - 0.14 ? groundY : 0;
       for (let i = 0; i < sh.supportSlabs.length; i++) {
         const sb = sh.supportSlabs[i];
         if (nx >= sb.minX && nx <= sb.maxX && nz >= sb.minZ && nz <= sb.maxZ) {
@@ -3080,6 +3292,16 @@ function stepPhysicsWorld(steps, dt) {
 
   let sleeping = 0;
   for (const e of dynamicBodies) {
+    if (activeGroundLookup) {
+      const gy = activeGroundLookup.sampleY(e.body.position.x, e.body.position.z);
+      const restY = gy + Math.max(0.12, (e.halfY || 0.2) * 0.55);
+      if (e.body.position.y < restY && e.body.velocity.y <= 0) {
+        e.body.position.y = restY;
+        e.body.velocity.y = e.body.velocity.y < -2.2 ? -e.body.velocity.y * 0.10 : 0;
+        e.body.velocity.x *= 0.86;
+        e.body.velocity.z *= 0.86;
+      }
+    }
     e.meshObj.position.copy(e.body.position);
     e.meshObj.quaternion.copy(e.body.quaternion);
     if (e.body.sleepState === CANNON.Body.SLEEPING || e.body.velocity.lengthSquared() < 0.04) sleeping++;
@@ -3115,6 +3337,7 @@ function syncLayerVisibility() {
   sceneLayers.cutters.visible = cuttersVisible || currentView === "boolean_preview";
 
   opaqueMat.wireframe = wireframeEnabled;
+  groundMat.wireframe = wireframeEnabled;
   glassMat.wireframe = wireframeEnabled;
   previewCutMat.wireframe = wireframeEnabled;
 }
@@ -3132,18 +3355,30 @@ function runWithBusyBanner(task) {
 
 document.getElementById("facadePresetSelect").addEventListener("change", () => {
   const mode = document.getElementById("facadePresetSelect").value;
-  if (mode === "all_15") {
-    camera.position.set(-96, 32, 4.0);
-    orbit.target.set(-5, 12, 0);
-  } else if (mode === "all_24") {
-    camera.position.set(-132, 48, 34.0);
-    orbit.target.set(-4, 12, 0);
-  } else {
-    camera.position.set(-45, 16.5, 2.0);
-    orbit.target.set(4, 10.5, 0);
-  }
-  orbit.update();
-  runWithBusyBanner(() => rebuildRuinedStreet({ resetBuildingsAndCutters: true, warmupSteps: 50 }));
+  runWithBusyBanner(() => {
+    rebuildRuinedStreet({ resetBuildingsAndCutters: true, warmupSteps: 50 });
+    applyCameraPose((mode === "all_15" || mode === "all_24") ? districtPoses?.aerial : districtPoses?.street);
+  });
+});
+
+document.getElementById("networkPresetSelect").addEventListener("change", () => {
+  runWithBusyBanner(() => {
+    rebuildRuinedStreet({ resetBuildingsAndCutters: true, warmupSteps: 45 });
+    applyCameraPose(districtPoses?.aerial);
+    document.querySelectorAll("#camButtons .btn").forEach((b) => b.classList.toggle("active", b.dataset.cam === "aerial"));
+  });
+});
+
+const CRACK_LEVEL_LABELS = ["Off (0)", "Subtle (1)", "Medium (2)", "Heavy (3)"];
+document.getElementById("crackLevelSlider").addEventListener("input", (e) => {
+  const v = parseInt(e.target.value, 10) || 0;
+  document.getElementById("crackLevelVal").textContent = CRACK_LEVEL_LABELS[v];
+});
+document.getElementById("crackLevelSlider").addEventListener("change", () => {
+  runWithBusyBanner(() => {
+    ensureGroundNetworkSolids(readCrackLevel());
+    syncLayerVisibility();
+  });
 });
 
 document.getElementById("viewModeButtons").addEventListener("click", (e) => {
@@ -3259,23 +3494,11 @@ document.getElementById("camButtons").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-cam]");
   if (!btn) return;
   document.querySelectorAll("#camButtons .btn").forEach((b) => b.classList.toggle("active", b === btn));
-  const p = btn.dataset.cam;
-  const c0 = activeCutters[0]?.center || new THREE.Vector3(-20, 18, -10);
-  if (p === "street")      { camera.position.set(-45, 16.5, 2.0); orbit.target.set(4, 10.5, 0); }
-  if (p === "aerial")      { camera.position.set(-40, 52, 50);    orbit.target.set(0, 10, 0); }
-  if (p === "lobby1")      { camera.position.set(-25, 3.4, -0.5); orbit.target.set(-25, 3.6, -14.0); }
-  if (p === "cavity")      { camera.position.set(c0.x + 13, c0.y + 3, c0.z + 15); orbit.target.copy(c0); }
-  if (p === "glass_rebar") {
-    const sgn = c0.z < 0 ? 1 : -1;
-    camera.position.set(c0.x + 6.5, Math.max(4.5, c0.y - 1.5), c0.z + sgn * 11.5);
-    orbit.target.set(c0.x - 1.5, c0.y - 0.5, c0.z);
-  }
-  if (p === "rubble")      { camera.position.set(-14, 4.2, 0.5);  orbit.target.set(-22, 1.2, -9.5); }
-  orbit.update();
+  applyCameraPose(districtPoses?.[btn.dataset.cam]);
 });
 
 document.getElementById("btnExportObj").addEventListener("click", () => {
-  const chunks = ["# Exported 3D Ruined City Street (24-Facade System + Radial Glass + Rebar + Voronoi Rubble)\n"];
+  const chunks = ["# Exported 3D Ruined City Street (24-Facade System + Quad Road Network + Paving + Ramps + Radial Glass + Rebar + Voronoi Rubble)\n"];
   let vOffset = 1;
   const vTmp = new THREE.Vector3();
   const appendGrp = (grp, label) => {
@@ -3299,13 +3522,14 @@ document.getElementById("btnExportObj").addEventListener("click", () => {
       vOffset += pos.count;
     });
   };
-  appendGrp(sceneLayers.standingRuin, "HollowedBuildingsAndRebar");
-  appendGrp(sceneLayers.dynamicRubble, "SettledVoronoiAndGlassRubble");
+  appendGrp(sceneLayers.ground, "GroundRoadNetworkCurbsPavingRamps");
+  appendGrp(currentView === "intact" ? sceneLayers.intact : sceneLayers.standingRuin, currentView === "intact" ? "IntactBuildings" : "HollowedBuildingsAndRebar");
+  if (currentView !== "intact") appendGrp(sceneLayers.dynamicRubble, "SettledVoronoiAndGlassRubble");
   const blob = new Blob(chunks, { type: "text/plain" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "RuinedCityStreet_15Facades.obj";
+  a.download = `RuinedCityStreet_${activeNetwork?.effectivePreset || "ground"}_${builtStreet?.buildingMeta.length || 0}Bldgs.obj`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -3317,6 +3541,61 @@ window.addEventListener("keydown", (e) => heldKeys.add(e.code));
 window.addEventListener("keyup", (e) => heldKeys.delete(e.code));
 
 rebuildRuinedStreet({ resetBuildingsAndCutters: true, warmupSteps: 75 });
+applyCameraPose(districtPoses?.street);
+
+window.__frontierCity = {
+  setCameraPose(pose) { applyCameraPose(pose); },
+  applyChromeVisibility(visible) { document.body.classList.toggle("ui-hidden", !visible); },
+  inspect() {
+    const stats = activeGroundBuilt?.stats || {};
+    const triCount = stats.triangleCount ?? 0;
+    let belowGround = 0;
+    for (const e of dynamicBodies) {
+      const gy = activeGroundLookup ? activeGroundLookup.sampleY(e.body.position.x, e.body.position.z) : 0;
+      if (e.body.position.y + (e.halfY || 0) < gy - 0.25) belowGround++;
+    }
+    let splintersBelowGround = 0;
+    for (const sh of ballisticSplinters) {
+      if (!sh.settled || !activeGroundLookup) continue;
+      const p = sh.meshObj.position;
+      let restingOnSlab = false;
+      for (const sb of sh.supportSlabs) {
+        if (p.x >= sb.minX && p.x <= sb.maxX && p.z >= sb.minZ && p.z <= sb.maxZ && Math.abs((p.y - sh.halfH) - sb.maxY) < 0.2) { restingOnSlab = true; break; }
+      }
+      if (!restingOnSlab) {
+        const gy = activeGroundLookup.sampleY(p.x, p.z);
+        if (Math.abs((p.y - sh.halfH) - gy) > 0.06) splintersBelowGround++;
+      }
+    }
+    return {
+      seed: currentSeed,
+      facadePreset: document.getElementById("facadePresetSelect").value,
+      networkPreset: document.getElementById("networkPresetSelect").value,
+      effectivePreset: activeNetwork?.effectivePreset,
+      crackLevel: readCrackLevel(),
+      view: currentView,
+      buildings: builtStreet?.buildingMeta.length || 0,
+      lotsPlaced: activeNetwork?.placedLots.length || 0,
+      lotsRequested: activeNetwork?.specCount || 0,
+      frontages: (builtStreet?.buildingMeta || []).map((b) => ({ num: b.num, front: b.frontageLabel, yawDeg: +(b.yaw * 180 / Math.PI).toFixed(1), cx: +b.cx.toFixed(2), cz: +b.cz.toFixed(2) })),
+      network: activeNetwork ? summarizeNetworkForHud(activeNetwork, stats) : null,
+      groundPrisms: activeGroundBuilt?.prisms.length || 0,
+      groundTriangles: triCount,
+      groundRoles: [...new Set((activeGroundBuilt?.prisms || []).map((pr) => pr.structuralRole))],
+      planMs: +activePlanMs.toFixed(1),
+      groundBuildMs: +activeGroundBuildMs.toFixed(1),
+      heightfield: activeGroundLookup ? { nx: activeGroundLookup.nx, nz: activeGroundLookup.nz, cellSize: activeGroundLookup.cellSize } : null,
+      rigidBodies: dynamicBodies.length,
+      splinters: ballisticSplinters.length,
+      settledSplinters: ballisticSplinters.filter((sh) => sh.settled).length,
+      rigidBelowGround: belowGround,
+      settledSplinterHeightMismatch: splintersBelowGround,
+      renderCalls: renderer.info.render.calls,
+      renderTriangles: renderer.info.render.triangles,
+      camera: { position: camera.position.toArray().map((v) => +v.toFixed(2)), target: orbit.target.toArray().map((v) => +v.toFixed(2)) }
+    };
+  }
+};
 
 let prevTime = performance.now(), fpsAcc = 0, fpsFrames = 0;
 const flyFwd = new THREE.Vector3(), flyRight = new THREE.Vector3();
