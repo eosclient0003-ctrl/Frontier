@@ -1,0 +1,12 @@
+{
+  "name": "floating-island-circuit-3d",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Ultra-detailed 3D model of a floating island race circuit",
+  "dependencies": {
+    "@sparticuz/chromium": "^158.0.1",
+    "puppeteer-core": "^26.1.0",
+    "three": "^0.181.0"
+  }
+}
