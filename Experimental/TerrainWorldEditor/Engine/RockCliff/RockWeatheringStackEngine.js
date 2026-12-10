@@ -41,6 +41,17 @@ export const ROCK2_WEATHERING_TYPE_CODE = {
     karren_flutes: 7
 };
 
+// Simulation layer types (realtime, stateful) — NOT static SDF weathering modifiers.
+// These live in the same Weathering & Erosion stack but are executed by the
+// realtime simulation engine instead of the static weathering SDF pass.
+export const ROCK2_SIMULATION_LAYER_TYPES = new Set([
+    'wind_erosion'
+]);
+
+export function isRock2SimulationLayerType(type) {
+    return ROCK2_SIMULATION_LAYER_TYPES.has(type);
+}
+
 export const ROCK2_WEATHERING_CLIMATES = {
     desert_thermal: {
         id: 'desert_thermal',
@@ -342,6 +353,69 @@ export const ROCK2_WEATHERING_LAYER_CATALOG = [
     }
 ];
 
+// Realtime simulation layers (stateful, stepped over time) — same stack, different execution path.
+// Wind erosion uses the SAME reference TerrainStudio wind model (wind-regime + wind-field flow + abrasion).
+export const ROCK2_SIMULATION_LAYER_CATALOG = [
+    {
+        type: 'wind_erosion',
+        name: 'Wind Erosion (Realtime Simulation)',
+        shortBadge: 'WIND SIM',
+        accent: '#7dd3fc',
+        desc: 'Realtime wind-erosion simulation layer using the same wind model as the reference TerrainStudio (wind-regime + gust/turbulence flow field + wrap-around deflection + stoss/lee abrasion). Erodes rock surfaces over time in the prevailing wind direction.',
+        isSimulation: true,
+        defaults: {
+            // Same wind params/defaults as reference TerrainStudio wind-erosion layer
+            windSpeed: 0.58,
+            windAzimuth: 35,
+            windShiftMode: 1,        // 0=fixed, 1=variable wind rose, 2=weather-front sectors, 3=full wind rose
+            windShiftRange: 55,
+            windShiftPeriod: 720,
+            dryAeolianMode: 0.0,
+            windErosionRate: 0.85,
+            windAbrasion: 0.90,
+            windDeflation: 0.65,
+            windDeposition: 0.55,
+            windTurbulence: 0.65,
+            windGustiness: 0.45,
+            windSandSupply: 0.65,
+            windCurtainHeight: 0.42,
+            windStreamlining: 0.55,
+            windFluting: 0.65,
+            // Rock-specific simulation controls
+            simStrength: 1.0,
+            simRate: 1.0,
+            maxErosionDepth: 0.45,
+            seed: 1337
+        },
+        controls: [
+            { key: 'windSpeed', label: 'Wind Speed', min: 0.0, max: 1.5, step: 0.01, decimals: 2, unit: '' },
+            { key: 'windAzimuth', label: 'Wind Azimuth (toward)', min: -180, max: 180, step: 1, decimals: 0, unit: '°' },
+            { key: 'windShiftMode', label: 'Wind Shift Mode', min: 0, max: 3, step: 1, decimals: 0, unit: '', isEnum: true, options: [[0,'Fixed prevailing'],[1,'Variable wind rose'],[2,'Weather-front sectors'],[3,'Full wind rose']] },
+            { key: 'windShiftRange', label: 'Shift Range / Spread', min: 0, max: 180, step: 1, decimals: 0, unit: '°' },
+            { key: 'windShiftPeriod', label: 'Shift Period (steps/cycle)', min: 240, max: 3600, step: 10, decimals: 0, unit: '' },
+            { key: 'windErosionRate', label: 'Erosion Rate', min: 0.0, max: 1.5, step: 0.01, decimals: 2, unit: '' },
+            { key: 'windAbrasion', label: 'Abrasion', min: 0.0, max: 1.5, step: 0.01, decimals: 2, unit: '' },
+            { key: 'windDeflation', label: 'Deflation', min: 0.0, max: 1.5, step: 0.01, decimals: 2, unit: '' },
+            { key: 'windDeposition', label: 'Lee Deposition', min: 0.0, max: 1.5, step: 0.01, decimals: 2, unit: '' },
+            { key: 'windTurbulence', label: 'Turbulence / Gust Wander', min: 0.0, max: 1.0, step: 0.01, decimals: 2, unit: '' },
+            { key: 'windGustiness', label: 'Gustiness', min: 0.0, max: 1.0, step: 0.01, decimals: 2, unit: '' },
+            { key: 'windSandSupply', label: 'Sand Supply', min: 0.0, max: 1.2, step: 0.01, decimals: 2, unit: '' },
+            { key: 'windCurtainHeight', label: 'Saltation Curtain Height', min: 0.03, max: 1.0, step: 0.01, decimals: 2, unit: '' },
+            { key: 'windStreamlining', label: 'Streamlining / Wrap Deflection', min: 0.0, max: 1.0, step: 0.01, decimals: 2, unit: '' },
+            { key: 'windFluting', label: 'Fluting', min: 0.0, max: 1.0, step: 0.01, decimals: 2, unit: '' },
+            { key: 'simStrength', label: 'Simulation Strength', min: 0.0, max: 3.0, step: 0.01, decimals: 2, unit: '×' },
+            { key: 'simRate', label: 'Simulation Rate', min: 0.05, max: 4.0, step: 0.05, decimals: 2, unit: '×' },
+            { key: 'maxErosionDepth', label: 'Max Erosion Depth', min: 0.01, max: 2.0, step: 0.01, decimals: 2, unit: 'm' }
+        ]
+    }
+];
+
+// Combined catalog for UI (static SDF weathering + realtime simulation layers).
+export const ROCK2_ALL_LAYER_CATALOG = [
+    ...ROCK2_WEATHERING_LAYER_CATALOG,
+    ...ROCK2_SIMULATION_LAYER_CATALOG
+];
+
 export const ROCK2_WEATHERING_PRESETS = [
     {
         id: 'plain',
@@ -448,7 +522,9 @@ export const ROCK2_WEATHERING_PRESETS = [
 
 export function getRock2WeatheringSpec(type)
 {
-    return ROCK2_WEATHERING_LAYER_CATALOG.find(c => c.type === type) || ROCK2_WEATHERING_LAYER_CATALOG[0];
+    return ROCK2_WEATHERING_LAYER_CATALOG.find(c => c.type === type)
+        || ROCK2_SIMULATION_LAYER_CATALOG.find(c => c.type === type)
+        || ROCK2_WEATHERING_LAYER_CATALOG[0];
 }
 
 export function getRock2WeatheringPreset(presetId)
@@ -556,18 +632,33 @@ export function serializeRock2WeatheringStack(weatheringStack = [], weatheringSi
     };
 }
 
+function normalizeRock2WeatheringLayerType(type) {
+    const t = String(type || '').trim();
+    if (ROCK2_WEATHERING_TYPE_CODE[t] || ROCK2_SIMULATION_LAYER_TYPES.has(t)) return t;
+    // Accept reference-style hyphenated name
+    if (t === 'wind-erosion') return 'wind_erosion';
+    return t;
+}
+
 export function deserializeRock2WeatheringStack(rawStack, rawSim)
 {
     const stack = Array.isArray(rawStack)
         ? rawStack
-            .filter(w => w && ROCK2_WEATHERING_TYPE_CODE[w.type])
-            .map(w => createRock2WeatheringLayer(w.type, {
-                id: w.id,
-                name: w.name,
-                enabled: w.enabled,
-                solo: w.solo,
-                params: w.params
-            }))
+            .filter(w => {
+                if (!w) return false;
+                const t = normalizeRock2WeatheringLayerType(w.type);
+                return !!(ROCK2_WEATHERING_TYPE_CODE[t] || ROCK2_SIMULATION_LAYER_TYPES.has(t));
+            })
+            .map(w => {
+                const t = normalizeRock2WeatheringLayerType(w.type);
+                return createRock2WeatheringLayer(t, {
+                    id: w.id,
+                    name: w.name,
+                    enabled: w.enabled,
+                    solo: w.solo,
+                    params: w.params
+                });
+            })
         : [];
     const sim = createDefaultRock2WeatheringSim(rawSim && typeof rawSim === 'object' ? rawSim : {});
     stepRock2WeatheringSimulation(sim, 0);
@@ -640,7 +731,8 @@ export function compileRock2WeatheringStack(weatheringStack = [], weatheringSim 
     const sim = createDefaultRock2WeatheringSim(weatheringSim || {});
     stepRock2WeatheringSimulation(sim, 0);
 
-    const hasSolo = list.some(l => l && l.enabled && l.solo);
+    // Solo only considers static SDF weathering layers (simulation layers are handled by the realtime sim engine).
+    const hasSolo = list.some(l => l && l.enabled && l.solo && !isRock2SimulationLayerType(l.type));
     const b = stackBounds || { minX: -3, minY: 0, minZ: -3, maxX: 3, maxY: 4, maxZ: 3, cx: 0, cy: 2, cz: 0 };
     const spanX = Math.max(0.8, (b.maxX - b.minX) || 6.0);
     const spanY = Math.max(0.8, (b.maxY - b.minY) || 4.0);
@@ -661,6 +753,7 @@ export function compileRock2WeatheringStack(weatheringStack = [], weatheringSim 
     {
         const lyr = list[i];
         if (!lyr || !lyr.enabled) continue;
+        if (isRock2SimulationLayerType(lyr.type)) continue; // realtime sim layers are not static SDF modifiers
         if (hasSolo && !lyr.solo) continue;
 
         const spec = getRock2WeatheringSpec(lyr.type);

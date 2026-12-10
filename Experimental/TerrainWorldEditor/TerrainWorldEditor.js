@@ -82,6 +82,7 @@ import {
     ROCK2_WEATHERING_CLIMATES,
     ROCK2_WEATHERING_CLIMATE_OPTIONS,
     ROCK2_WEATHERING_LAYER_CATALOG,
+    ROCK2_ALL_LAYER_CATALOG,
     ROCK2_WEATHERING_PRESETS,
     getRock2WeatheringSpec,
     getRock2WeatheringPreset,
@@ -112,9 +113,27 @@ import {
     compileRock2Stack,
     bakeRock2StackQefMesh,
     serializeRock2Document,
-    deserializeRock2Document
+    deserializeRock2Document,
+    evalRock2StackSdf
 } from './Engine/RockCliff/RockFormationStackEngine.js';
 import { RockFormation2Viewport } from './Engine/RockCliff/RockFormation2Viewport.js';
+import {
+    createRock2WindSimState,
+    resetRock2WindSimState,
+    buildRock2WindHeightProxy,
+    stepRock2WindErosion,
+    syncRock2WindDirection,
+    buildRock2WindDebugField,
+    getRock2WindDebugSummary,
+    normalizeRock2WindParams,
+    DEFAULT_ROCK2_WIND_PARAMS,
+    getRock2WindHeightAt,
+    windCompassFromAzimuth,
+    windSpeedColor,
+    describeWindRegime,
+    normalizeWindShiftMode
+} from './Engine/RockCliff/Rock2WindErosionSimulation.js';
+import { isRock2SimulationLayerType } from './Engine/RockCliff/RockWeatheringStackEngine.js';
 
 const MASK_PALETTE = ['#58b982', '#5ac8fa', '#a3d977', '#e8c27a', '#f0935b', '#d6a2e8'];
 
@@ -184,7 +203,12 @@ class TerrainWorldStudioApp
             meshResolution: InitRock2Stack.meshResolution || 72,
             _qefTimer: null,
             undoStack: [],
-            redoStack: []
+            redoStack: [],
+            // --- Realtime wind erosion simulation (same reference wind model) ---
+            windSim: createRock2WindSimState(128),
+            windSimEnabled: false,
+            windDebugEnabled: true,
+            windLastStepStats: null
         };
 
         // ---- Physically based erosion simulation state (solo OR shared-weather group) ----
@@ -5042,6 +5066,16 @@ class TerrainWorldStudioApp
         this.rock2.selectedWeatheringLayerId = NewLyr.id;
         this.rock2.inspectorPanel = 'weathering';
         this._rebuildRock2StackNow(false);
+        if (isRock2SimulationLayerType(NewLyr.type) && NewLyr.type === 'wind_erosion') {
+            this.rock2.windSimEnabled = true;
+            this.rock2.windDebugEnabled = true;
+            syncRock2WindDirection(this.rock2.windSim, this._getActiveRock2WindParams());
+            if (this.rock2View) {
+                this.rock2View.windDebugEnabled = true;
+                this.rock2View.setWindSimState(this.rock2.windSim, this._getActiveRock2WindParams(), true);
+            }
+            this._syncRock2WindSimHud();
+        }
         this._syncRock2ToolbarButtons();
         this.refreshChrome();
         this.rebuildInspector();
@@ -5295,9 +5329,17 @@ class TerrainWorldStudioApp
         this.rock2.compiled = Compiled;
         this.rock2.qefDirty = true;
 
+        // Keep the wind sim height proxy in sync with the rock shape (same wind model needs the rock surface).
+        this._syncRock2WindSimProxy(Compiled);
+
+        const hasActiveWindLayer = !!this._getActiveRock2WindLayer();
+        if (hasActiveWindLayer) this.rock2.windSimEnabled = true;
+
         if (this.rock2View)
         {
             this.rock2View.setActiveLayer(this._getSelectedRock2Layer());
+            this.rock2View.windDebugEnabled = !!this.rock2.windDebugEnabled;
+            this.rock2View.setWindSimState(this.rock2.windSim, this._getActiveRock2WindParams(), this.rock2.windSimEnabled);
             this.rock2View.setCompiledStack(Compiled, { reframe: Reframe });
             if (this.rock2View.renderMode === 'qef-mesh')
             {
@@ -5313,6 +5355,170 @@ class TerrainWorldStudioApp
         if (BlkHud) BlkHud.textContent = String(Compiled.primitives.length);
         const TrisHud = document.getElementById('hud-rock2-tris');
         if (TrisHud && this.rock2.qefDirty) TrisHud.textContent = 'Live SDF';
+    }
+
+    /*======================================================================================================================================
+                                     ROCK 2.0 — REALTIME WIND EROSION SIMULATION (same reference wind model)
+    ======================================================================================================================================*/
+
+    _getActiveRock2WindLayer()
+    {
+        const stack = this.rock2?.stack?.weatheringStack || [];
+        // Topmost enabled wind erosion simulation layer is authoritative (mirrors reference "topmost enabled wind layer").
+        for (let i = stack.length - 1; i >= 0; i--) {
+            const l = stack[i];
+            if (l && l.enabled && isRock2SimulationLayerType(l.type) && l.type === 'wind_erosion') return l;
+        }
+        return null;
+    }
+
+    _getActiveRock2WindParams()
+    {
+        const layer = this._getActiveRock2WindLayer();
+        const raw = layer?.params || {};
+        return normalizeRock2WindParams(raw);
+    }
+
+    _syncRock2WindSimProxy(compiled)
+    {
+        const sim = this.rock2?.windSim;
+        if (!sim || !compiled) return;
+
+        const b = compiled.bounds || { minX: -3, minY: 0, minZ: -3, maxX: 3, maxY: 4, maxZ: 3 };
+        // Pad bounds a bit so the wind field can flow around the rock.
+        const padX = Math.max(0.8, (b.maxX - b.minX) * 0.25);
+        const padZ = Math.max(0.8, (b.maxZ - b.minZ) * 0.25);
+        const bounds = {
+            minX: b.minX - padX,
+            maxX: b.maxX + padX,
+            minY: Math.min(b.minY, 0) - 0.2,
+            maxY: b.maxY + Math.max(0.6, (b.maxY - b.minY) * 0.15),
+            minZ: b.minZ - padZ,
+            maxZ: b.maxZ + padZ
+        };
+
+        // If the rock footprint/bounds changed, the erosion grid no longer maps to the same XZ space.
+        const prev = sim._proxyBounds;
+        const boundsChanged = !prev
+            || Math.abs(prev.minX - bounds.minX) > 0.05 || Math.abs(prev.maxX - bounds.maxX) > 0.05
+            || Math.abs(prev.minZ - bounds.minZ) > 0.05 || Math.abs(prev.maxZ - bounds.maxZ) > 0.05
+            || Math.abs(prev.minY - bounds.minY) > 0.05 || Math.abs(prev.maxY - bounds.maxY) > 0.05;
+        if (boundsChanged && (sim.totalEroded > 0 || sim.stepCount > 0)) {
+            resetRock2WindSimState(sim);
+        }
+        sim._proxyBounds = { ...bounds };
+
+        const color = { r: 0.5, g: 0.5, b: 0.5 };
+        const sdfAt = (wx, wy, wz) => evalRock2StackSdf(compiled, wx, wy, wz, color);
+        buildRock2WindHeightProxy(sim, sdfAt, bounds, { ySteps: 56 });
+        syncRock2WindDirection(sim, this._getActiveRock2WindParams());
+    }
+
+    _setRock2WindSimPlaying(playing)
+    {
+        if (!this.rock2?.windSim) return;
+        this.rock2.windSim.playing = !!playing;
+        // Auto-enable wind sim application when user presses play.
+        if (playing) this.rock2.windSimEnabled = true;
+        if (this.rock2View) this.rock2View.setWindSimState(this.rock2.windSim, this._getActiveRock2WindParams(), this.rock2.windSimEnabled);
+        this._syncRock2WindSimHud();
+    }
+
+    _stepRock2WindSim(steps = 1)
+    {
+        const sim = this.rock2?.windSim;
+        if (!sim || !this.rock2?.compiled) return;
+        const params = this._getActiveRock2WindParams();
+        const layer = this._getActiveRock2WindLayer();
+        if (!layer) return;
+
+        // Ensure proxy exists.
+        if (sim.dirtyProxy) this._syncRock2WindSimProxy(this.rock2.compiled);
+
+        const n = Math.max(1, Math.min(32, steps | 0));
+        let last = null;
+        for (let i = 0; i < n; i++) {
+            last = stepRock2WindErosion(sim, params, 0.35);
+        }
+        this.rock2.windLastStepStats = last;
+        this.rock2.windSimEnabled = true;
+
+        if (this.rock2View) {
+            this.rock2View.setWindSimState(sim, params, true);
+            this.rock2View.reapplyWindErosion();
+        }
+        this._syncRock2WindSimHud();
+    }
+
+    _resetRock2WindSim()
+    {
+        const sim = this.rock2?.windSim;
+        if (!sim) return;
+        resetRock2WindSimState(sim);
+        syncRock2WindDirection(sim, this._getActiveRock2WindParams());
+        this.rock2.windLastStepStats = null;
+        if (this.rock2View) {
+            this.rock2View.setWindSimState(sim, this._getActiveRock2WindParams(), this.rock2.windSimEnabled);
+            this.rock2View.reapplyWindErosion();
+        }
+        this._syncRock2WindSimHud();
+    }
+
+    _tickRock2WindSim(dtSeconds)
+    {
+        const sim = this.rock2?.windSim;
+        if (!sim || !sim.playing) return;
+        if (this.workspaceMode !== 'rock2') return;
+        const layer = this._getActiveRock2WindLayer();
+        if (!layer) { sim.playing = false; this._syncRock2WindSimHud(); return; }
+
+        // Rebuild proxy if needed (rock changed).
+        if (sim.dirtyProxy) this._syncRock2WindSimProxy(this.rock2.compiled);
+
+        const params = this._getActiveRock2WindParams();
+        const speed = Math.max(0.1, Number(params.simRate || 1));
+        sim.accumDt += dtSeconds * speed;
+        const stepDt = 0.35; // fixed sim step (matches reference's step-based feel)
+        let steps = 0;
+        const maxStepsPerFrame = 3;
+        while (sim.accumDt >= stepDt && steps < maxStepsPerFrame) {
+            sim.accumDt -= stepDt;
+            this.rock2.windLastStepStats = stepRock2WindErosion(sim, params, stepDt);
+            steps++;
+        }
+        if (steps > 0) {
+            this.rock2.windSimEnabled = true;
+            if (this.rock2View) {
+                this.rock2View.setWindSimState(sim, params, true);
+                this.rock2View.reapplyWindErosion();
+            }
+            // Throttle HUD text updates.
+            if (!this._rock2WindHudLast || (performance.now() - this._rock2WindHudLast) > 120) {
+                this._rock2WindHudLast = performance.now();
+                this._syncRock2WindSimHud();
+            }
+        }
+    }
+
+    _syncRock2WindSimHud()
+    {
+        const sim = this.rock2?.windSim;
+        if (!sim) return;
+        const params = this._getActiveRock2WindParams();
+        const summary = getRock2WindDebugSummary(sim, params);
+        const statusEl = document.getElementById('rock2-wind-sim-status');
+        if (statusEl && summary) {
+            const c = summary.compass;
+            statusEl.textContent = `Wind ${c.fromPoint}→${c.towardPoint} (${Math.round(summary.effectiveAzimuthDeg)}°) · step ${summary.stepCount} · eroded ${summary.totalEroded.toFixed(3)}m · ${summary.playing ? 'PLAYING' : 'paused'}`;
+        }
+        const playBtn = document.getElementById('rock2-wind-sim-play');
+        if (playBtn) playBtn.textContent = sim.playing ? 'Pause Wind Sim' : 'Play Wind Sim';
+        const debugReadout = document.getElementById('rock2-wind-debug-readout');
+        if (debugReadout && summary) {
+            const c = summary.compass;
+            const pcomp = summary.prevailing;
+            debugReadout.textContent = `${summary.regimeLabel}. Current wind blows toward ${c.towardPoint} (${Math.round(c.towardDeg)}°) — FROM ${c.fromPoint} (${Math.round(c.fromDeg)}°). Prevailing ${pcomp.towardPoint} (${Math.round(summary.prevailingAzimuthDeg)}°). Speed ${Math.round((params.windSpeed || 0) * 100)}%. Step ${summary.stepCount}.`;
+        }
     }
 
     _scheduleRock2QefBake(DelayMs = 150)
@@ -6332,9 +6538,16 @@ class TerrainWorldStudioApp
                 const TopRow = MakeEl('div', 'rock2-layer-top', [IdxBadge, Dot, NameEl]);
 
                 const TypePill = MakeEl('span', 'rock2-op-pill op-modifier', WSpec.shortBadge);
-                const StrTag = MakeEl('span', 'rock2-node-tag', `${Math.round((WL.params?.strength ?? 0.7) * 100)}%`);
+                const isSimLayer = !!WSpec.isSimulation || isRock2SimulationLayerType(WL.type);
+                const StrTag = isSimLayer
+                    ? MakeEl('span', 'rock2-node-tag', this.rock2?.windSim?.playing ? 'LIVE' : 'SIM')
+                    : MakeEl('span', 'rock2-node-tag', `${Math.round((WL.params?.strength ?? 0.7) * 100)}%`);
                 const MetaItems = [TypePill, StrTag];
-                if (Sim.coupled && WL.params?.simDriven !== false)
+                if (isSimLayer)
+                {
+                    MetaItems.push(MakeEl('span', 'rock2-wth-sim-pill', 'REALTIME'));
+                }
+                else if (Sim.coupled && WL.params?.simDriven !== false)
                 {
                     MetaItems.push(MakeEl('span', 'rock2-wth-sim-pill', 'SIM'));
                 }
@@ -6386,7 +6599,7 @@ class TerrainWorldStudioApp
         StackGrp.Body.appendChild(ListEl);
 
         const AddGrid = MakeEl('div', 'rock2-wth-add-grid');
-        for (const Cat of ROCK2_WEATHERING_LAYER_CATALOG)
+        for (const Cat of ROCK2_ALL_LAYER_CATALOG)
         {
             const AddBtn = MakeEl('button', 'rock2-wth-add-btn');
             AddBtn.type = 'button';
@@ -6413,6 +6626,79 @@ class TerrainWorldStudioApp
             );
 
             const WP = SelW.params;
+            const isSimLayer = !!SelSpec.isSimulation || isRock2SimulationLayerType(SelW.type);
+
+            // --- Realtime wind simulation controls (same reference wind-erosion model) ---
+            if (isSimLayer && SelW.type === 'wind_erosion')
+            {
+                const sim = this.rock2?.windSim;
+                const summary = sim ? getRock2WindDebugSummary(sim, normalizeRock2WindParams(WP)) : null;
+
+                const SimCtrlRow = MakeEl('div', 'rock2-gen-tabs cols-2');
+                const PlayBtn = MakeEl('button', 'rock2-gen-tab', sim?.playing ? '⏸ Pause Wind Sim' : '▶ Play Wind Sim');
+                PlayBtn.type = 'button';
+                PlayBtn.id = 'rock2-wind-sim-play';
+                PlayBtn.addEventListener('click', () =>
+                {
+                    if (!this.rock2?.windSim) return;
+                    this._setRock2WindSimPlaying(!this.rock2.windSim.playing);
+                    this.rebuildInspector();
+                });
+                const StepBtn = MakeEl('button', 'rock2-gen-tab', 'Step +1');
+                StepBtn.type = 'button';
+                StepBtn.addEventListener('click', () =>
+                {
+                    this._stepRock2WindSim(1);
+                    this.rebuildInspector();
+                });
+                SimCtrlRow.append(PlayBtn, StepBtn);
+                ParamGrp.Body.appendChild(SimCtrlRow);
+
+                const SimCtrlRow2 = MakeEl('div', 'rock2-gen-tabs cols-2');
+                const Step10Btn = MakeEl('button', 'rock2-gen-tab', 'Step +10');
+                Step10Btn.type = 'button';
+                Step10Btn.addEventListener('click', () => { this._stepRock2WindSim(10); this.rebuildInspector(); });
+                const ResetSimBtn = MakeEl('button', 'rock2-gen-tab', 'Reset Wind Sim');
+                ResetSimBtn.type = 'button';
+                ResetSimBtn.addEventListener('click', () => { this._resetRock2WindSim(); this.rebuildInspector(); });
+                SimCtrlRow2.append(Step10Btn, ResetSimBtn);
+                ParamGrp.Body.appendChild(SimCtrlRow2);
+
+                const dbgRow = MakeEl('div', 'rock2-gen-tabs cols-2');
+                const dbgBtn = MakeEl('button', 'rock2-gen-tab', (this.rock2?.windDebugEnabled ? '☑ Wind Debug' : '☐ Wind Debug'));
+                dbgBtn.type = 'button';
+                dbgBtn.addEventListener('click', () => {
+                    this.rock2.windDebugEnabled = !this.rock2.windDebugEnabled;
+                    if (this.rock2View) this.rock2View.windDebugEnabled = this.rock2.windDebugEnabled;
+                    this.rebuildInspector();
+                });
+                const applyBtn = MakeEl('button', 'rock2-gen-tab', 'Reapply to Rock');
+                applyBtn.type = 'button';
+                applyBtn.addEventListener('click', () => {
+                    if (this.rock2View) {
+                        this.rock2View.setWindSimState(this.rock2.windSim, this._getActiveRock2WindParams(), this.rock2.windSimEnabled);
+                        this.rock2View.reapplyWindErosion();
+                    }
+                    this._syncRock2WindSimHud();
+                });
+                dbgRow.append(dbgBtn, applyBtn);
+                ParamGrp.Body.appendChild(dbgRow);
+
+                const status = MakeEl('div', 'hint-block', summary
+                    ? `Wind ${summary.compass.fromPoint}→${summary.compass.towardPoint} (${Math.round(summary.effectiveAzimuthDeg)}°) · step ${summary.stepCount} · eroded ${summary.totalEroded.toFixed(3)}m · ${summary.playing ? 'PLAYING' : 'paused'}`
+                    : 'Wind simulation ready.');
+                status.id = 'rock2-wind-sim-status';
+                ParamGrp.Body.appendChild(status);
+
+                const readout = MakeEl('div', 'hint-block', '');
+                readout.id = 'rock2-wind-debug-readout';
+                ParamGrp.Body.appendChild(readout);
+                // Fill readout now.
+                this._syncRock2WindSimHud();
+
+                ParamGrp.Body.appendChild(MakeEl('div', 'hint-block', 'Uses the same wind model as the reference TerrainStudio (wind-regime direction shifts + gust-advected flow + wrap-around terrain deflection + stoss/lee abrasion/deflation). Realtime: steps accumulate erosion into the rock SDF volume.'));
+            }
+
             for (const Ctrl of SelSpec.controls)
             {
                 const InitVal = Number(WP[Ctrl.key] ?? SelSpec.defaults[Ctrl.key] ?? 0);
@@ -6422,32 +6708,55 @@ class TerrainWorldStudioApp
                     {
                         WP[Ctrl.key] = Ctrl.decimals === 0 ? Math.round(V) : V;
                         Stack.weatheringPresetId = 'custom';
-                        OnLive();
+                        // For wind simulation layers, update direction live without rebuilding the whole stack.
+                        if (isSimLayer && SelW.type === 'wind_erosion') {
+                            syncRock2WindDirection(this.rock2?.windSim, WP);
+                            if (this.rock2View) {
+                                this.rock2View.setWindSimState(this.rock2.windSim, this._getActiveRock2WindParams(), this.rock2.windSimEnabled);
+                                // No volume rebake needed for param change; next tick uses new params.
+                            }
+                            this._syncRock2WindSimHud();
+                        } else {
+                            OnLive();
+                        }
                     },
-                    () => { OnCommit(); this._syncRock2ToolbarButtons(); }
+                    () => {
+                        if (isSimLayer && SelW.type === 'wind_erosion') {
+                            // Keep sim params synced; do not force static stack rebuild.
+                            syncRock2WindDirection(this.rock2?.windSim, WP);
+                            if (this.rock2View) this.rock2View.setWindSimState(this.rock2.windSim, this._getActiveRock2WindParams(), this.rock2.windSimEnabled);
+                            this._syncRock2WindSimHud();
+                        } else {
+                            OnCommit();
+                        }
+                        this._syncRock2ToolbarButtons();
+                    }
                 ));
             }
 
-            // Per-layer Erosion Simulation Coupling + Seed Controls
-            ParamGrp.Body.appendChild(MakeSelectRow('Simulation Coupling', [
-                ['Coupled to Erosion Sim (Evolves w/ Exposure Age)', 'sim'],
-                ['Manual Procedural Only (Ignore Sim Age)', 'manual']
-            ], WP.simDriven === false ? 'manual' : 'sim', Val =>
+            if (!isSimLayer)
             {
-                this._pushRock2UndoSnapshot();
-                WP.simDriven = Val !== 'manual';
-                OnLive();
-                this._syncRock2ToolbarButtons();
-                this.rebuildInspector();
-            }));
+                // Per-layer Erosion Simulation Coupling + Seed Controls
+                ParamGrp.Body.appendChild(MakeSelectRow('Simulation Coupling', [
+                    ['Coupled to Erosion Sim (Evolves w/ Exposure Age)', 'sim'],
+                    ['Manual Procedural Only (Ignore Sim Age)', 'manual']
+                ], WP.simDriven === false ? 'manual' : 'sim', Val =>
+                {
+                    this._pushRock2UndoSnapshot();
+                    WP.simDriven = Val !== 'manual';
+                    OnLive();
+                    this._syncRock2ToolbarButtons();
+                    this.rebuildInspector();
+                }));
 
-            if (WP.simDriven !== false)
-            {
-                ParamGrp.Body.appendChild(MakeSliderPillRow(
-                    'Sim Coupling Sensitivity', 0.0, 1.5, 0.05, Number(WP.simSensitivity ?? 0.75), 2, '×',
-                    V => { WP.simSensitivity = V; OnLive(); },
-                    OnCommit
-                ));
+                if (WP.simDriven !== false)
+                {
+                    ParamGrp.Body.appendChild(MakeSliderPillRow(
+                        'Sim Coupling Sensitivity', 0.0, 1.5, 0.05, Number(WP.simSensitivity ?? 0.75), 2, '×',
+                        V => { WP.simSensitivity = V; OnLive(); },
+                        OnCommit
+                    ));
+                }
             }
 
             const SeedRow = MakeEl('div', 'rock2-gen-tabs cols-2');
@@ -6457,7 +6766,13 @@ class TerrainWorldStudioApp
             {
                 this._pushRock2UndoSnapshot();
                 WP.seed = Math.floor(1000 + Math.random() * 28000);
-                OnLive();
+                if (isSimLayer && SelW.type === 'wind_erosion') {
+                    syncRock2WindDirection(this.rock2?.windSim, WP);
+                    if (this.rock2View) this.rock2View.setWindSimState(this.rock2.windSim, this._getActiveRock2WindParams(), this.rock2.windSimEnabled);
+                    this._syncRock2WindSimHud();
+                } else {
+                    OnLive();
+                }
                 this.rebuildInspector();
             });
             const ResetLayerBtn = MakeEl('button', 'rock2-gen-tab', 'Reset Layer Defaults');
@@ -6466,7 +6781,13 @@ class TerrainWorldStudioApp
             {
                 this._pushRock2UndoSnapshot();
                 SelW.params = { ...SelSpec.defaults };
-                OnLive();
+                if (isSimLayer && SelW.type === 'wind_erosion') {
+                    syncRock2WindDirection(this.rock2?.windSim, SelW.params);
+                    if (this.rock2View) this.rock2View.setWindSimState(this.rock2.windSim, this._getActiveRock2WindParams(), this.rock2.windSimEnabled);
+                    this._syncRock2WindSimHud();
+                } else {
+                    OnLive();
+                }
                 this.rebuildInspector();
             });
             SeedRow.append(RandSeedBtn, ResetLayerBtn);
@@ -7753,6 +8074,11 @@ class TerrainWorldStudioApp
                 }
             }
             else LastSimT = Now;
+
+            // ---- Rock 2.0 realtime wind erosion simulation (same reference wind model) ----
+            const rock2Dt = Math.min(0.1, Math.max(0, (Now - (this._rock2WindLastT || Now)) / 1000));
+            this._rock2WindLastT = Now;
+            this._tickRock2WindSim(rock2Dt);
 
             if (this.workspaceMode === 'rock2')
             {

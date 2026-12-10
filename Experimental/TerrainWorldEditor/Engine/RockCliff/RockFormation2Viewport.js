@@ -28,6 +28,13 @@ import {
     computeRock2FaultBasis,
     rock2FaultNormalToStrikeDip
 } from './RockFormationStackEngine.js';
+import {
+    buildRock2WindDebugField,
+    windSpeedColor,
+    windCompassFromAzimuth,
+    normalizeRock2WindParams,
+    getRock2WindHeightAt
+} from './Rock2WindErosionSimulation.js';
 
 const FULLSCREEN_VS = `#version 300 es
 precision highp float;
@@ -1473,6 +1480,115 @@ void main() {
 }
 `;
 
+const ROCK2_WIND_EROSION_APPLY_FS = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+precision highp sampler3D;
+
+in vec2 vNdc;
+out vec4 outSdf;
+
+uniform sampler3D uSrcVol;
+uniform sampler2D uErosionTex;  // R = accumulated erosion depth (meters), G = exposure debug
+uniform sampler2D uHeightTex;   // R = rock top Y (world), G = rock bottom Y (world), B = solid mask
+
+uniform vec3 uVolMin;
+uniform vec3 uVolMax;
+uniform float uSliceZNorm;
+
+uniform vec4 uWindBounds;       // minX, maxX, minZ, maxZ
+uniform vec2 uWindDir;          // normalized wind direction in XZ (toward)
+uniform float uWindStrength;    // global strength multiplier
+uniform float uMaxErosionDepth; // clamp
+
+vec3 calcNormal(vec3 uvw) {
+    vec3 e = vec3(1.0 / 112.0, 0.0, 0.0);
+    float dx = textureLod(uSrcVol, clamp(uvw + e.xyy, vec3(0.003), vec3(0.997)), 0.0).x
+             - textureLod(uSrcVol, clamp(uvw - e.xyy, vec3(0.003), vec3(0.997)), 0.0).x;
+    float dy = textureLod(uSrcVol, clamp(uvw + e.yxy, vec3(0.003), vec3(0.997)), 0.0).x
+             - textureLod(uSrcVol, clamp(uvw - e.yxy, vec3(0.003), vec3(0.997)), 0.0).x;
+    float dz = textureLod(uSrcVol, clamp(uvw + e.yyx, vec3(0.003), vec3(0.997)), 0.0).x
+             - textureLod(uSrcVol, clamp(uvw - e.yyx, vec3(0.003), vec3(0.997)), 0.0).x;
+    vec3 n = vec3(dx, dy, dz);
+    float l = length(n);
+    return l > 1e-5 ? (n / l) : vec3(0.0, 1.0, 0.0);
+}
+
+void main() {
+    vec2 uv = vNdc * 0.5 + 0.5;
+    vec3 uvw = vec3(uv.x, uv.y, uSliceZNorm);
+    vec4 cur = textureLod(uSrcVol, uvw, 0.0);
+    float d = cur.x;
+
+    vec3 p = mix(uVolMin, uVolMax, uvw);
+
+    // Map world XZ to erosion grid UV
+    vec2 eUv = vec2(
+        (p.x - uWindBounds.x) / max(1e-5, (uWindBounds.y - uWindBounds.x)),
+        (p.z - uWindBounds.z) / max(1e-5, (uWindBounds.w - uWindBounds.z))
+    );
+    if (eUv.x < 0.001 || eUv.x > 0.999 || eUv.y < 0.001 || eUv.y > 0.999) {
+        outSdf = cur;
+        return;
+    }
+
+    vec4 eSample = textureLod(uErosionTex, eUv, 0.0);
+    float erosionDepth = eSample.r;
+    if (abs(erosionDepth) < 0.00005) {
+        outSdf = cur;
+        return;
+    }
+
+    vec4 hSample = textureLod(uHeightTex, eUv, 0.0);
+    float rockTop = hSample.r;
+    float rockBottom = hSample.g;
+    float solid = hSample.b;
+    if (solid < 0.5) {
+        outSdf = cur;
+        return;
+    }
+
+    float rockH = max(0.05, rockTop - rockBottom);
+
+    // Vertical profile: strongest on exposed middle/upper rock, fades at very base and above top.
+    float yNorm = clamp((p.y - rockBottom) / rockH, 0.0, 1.0);
+    float vertMask = smoothstep(-0.02, 0.10, yNorm) * (1.0 - smoothstep(0.92, 1.08, yNorm));
+    // Slight boost to lower-mid for saltation undercut feel, but keep upper exposed too.
+    float basalBoost = 0.65 + 0.35 * smoothstep(0.0, 0.35, yNorm);
+    vertMask *= basalBoost;
+
+    // Only affect near-surface voxels (do not hollow deep interior).
+    float surfaceBand = max(0.12, abs(erosionDepth) * 2.5);
+    float nearSurface = 1.0 - smoothstep(surfaceBand * 0.15, surfaceBand, abs(d));
+    // Also allow carving slightly outside the original surface (where erosion pushes inward).
+    float outsideBand = 1.0 - smoothstep(0.0, surfaceBand, max(0.0, d));
+    float insideBand  = 1.0 - smoothstep(0.0, surfaceBand * 1.5, max(0.0, -d));
+    float surfaceMask = max(outsideBand * 0.85, insideBand);
+
+    if (surfaceMask <= 0.0001 || vertMask <= 0.0001) {
+        outSdf = cur;
+        return;
+    }
+
+    // 3D normal for windward modulation.
+    vec3 N = calcNormal(uvw);
+    vec3 windDir3 = normalize(vec3(uWindDir.x, 0.0, uWindDir.y));
+    // Windward faces (normal opposing wind) erode most; lee faces erode little.
+    float windward = clamp(dot(-N, windDir3) * 0.75 + 0.25, 0.0, 1.0);
+    // Upward-facing surfaces get some deflation; steep side faces respond to windwardness.
+    float upBias = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
+    float exposure3D = mix(windward, max(windward, upBias * 0.65), 0.25);
+
+    float amount = erosionDepth * uWindStrength * vertMask * surfaceMask * exposure3D;
+    // Clamp to avoid numerical blowups.
+    amount = clamp(amount, -uMaxErosionDepth, uMaxErosionDepth);
+
+    // Positive amount => increase SDF => erode/cut rock. Negative => deposit/fill (rare).
+    float dNew = d + amount;
+    outSdf = vec4(dNew, cur.yzw);
+}
+`;
+
 const ROCK2_RAYMARCH_FS = `#version 300 es
 precision highp float;
 precision highp sampler3D;
@@ -2013,6 +2129,7 @@ export class RockFormation2Viewport
         this.rayProg = this._linkProgram(FULLSCREEN_VS, ROCK2_RAYMARCH_FS);
         this.boolOverlayProg = this._linkProgram(FULLSCREEN_VS, ROCK2_BOOL_OVERLAY_FS);
         this.meshProg = this._linkProgram(ROCK2_MESH_VS, ROCK2_MESH_FS);
+        this.windErosionApplyProg = this._linkProgram(FULLSCREEN_VS, ROCK2_WIND_EROSION_APPLY_FS);
 
         this.emptyVao = gl.createVertexArray();
         this.layerTex = this._create2DDataTex();
@@ -2033,7 +2150,20 @@ export class RockFormation2Viewport
         this.sdfVolScratchB = this._create3DVolumeTex(this.volRes);
         this.boolVolTex = this._create3DVolumeTex(this.volRes);
         this.sdfVolTex = this.sdfVolTexA;
+        this.sdfBaseVolTex = this.sdfVolTexA;   // base (rock + static weathering), before realtime sim
+        this.sdfWindVolTex = this._create3DVolumeTex(this.volRes); // realtime wind erosion output
         this._gpuPasses = [];
+
+        // --- Realtime wind erosion simulation (RockFormation 2.0) ---
+        this.windErosionTex = this._create2DDataTex();
+        this.windHeightTex = this._create2DDataTex();
+        this.windSimState = null;      // set by editor
+        this.windSimParams = null;     // normalized wind params
+        this.windSimEnabled = false;
+        this.windDebugEnabled = true;
+        this.windDebugField = null;
+        this.windDebugFieldKey = '';
+        this.windDebugFieldBuiltAt = 0;
 
         this.bakeFbo = gl.createFramebuffer();
         this.gpuVolBakeSupported = false;
@@ -2382,6 +2512,167 @@ export class RockFormation2Viewport
             }
             this.sdfVolTex = wSrc;
         }
+
+        // Base volume (macro rock + static weathering). Realtime wind erosion sim
+        // is applied on top of this without forcing a full stack rebake each tick.
+        this.sdfBaseVolTex = this.sdfVolTex;
+        this._applyWindErosionIfActive();
+
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_3D, null);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_3D, null);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_3D, null);
+        gl.bindVertexArray(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+
+    /*======================================================================================================================================
+                                                    REALTIME WIND EROSION SIMULATION (same reference model)
+    ======================================================================================================================================*/
+
+    setWindSimState(simState, windParams, enabled = true)
+    {
+        this.windSimState = simState || null;
+        this.windSimParams = windParams || null;
+        this.windSimEnabled = !!enabled;
+    }
+
+    uploadWindSimTextures()
+    {
+        const gl = this.gl;
+        const s = this.windSimState;
+        if (!gl || !s) return;
+
+        const res = s.gridRes;
+        // Erosion texture: R = erosionDepth, G = exposure debug, B = flowSpeed debug, A = 1
+        if (!this._windErosionTexData || this._windErosionTexData.length !== res * res * 4) {
+            this._windErosionTexData = new Float32Array(res * res * 4);
+        }
+        const ed = this._windErosionTexData;
+        for (let i = 0; i < res * res; i++) {
+            ed[i * 4 + 0] = s.erosionDepth[i] || 0;
+            ed[i * 4 + 1] = s.exposureCache[i] || 0;
+            ed[i * 4 + 2] = s.flowSpeedCache[i] || 0;
+            ed[i * 4 + 3] = 1.0;
+        }
+        gl.bindTexture(gl.TEXTURE_2D, this.windErosionTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, res, res, 0, gl.RGBA, gl.FLOAT, ed);
+
+        // Height proxy texture: R = topY, G = bottomY, B = solidMask, A = 1
+        if (!this._windHeightTexData || this._windHeightTexData.length !== res * res * 4) {
+            this._windHeightTexData = new Float32Array(res * res * 4);
+        }
+        const hd = this._windHeightTexData;
+        for (let i = 0; i < res * res; i++) {
+            hd[i * 4 + 0] = s.heightTop[i] || 0;
+            hd[i * 4 + 1] = s.heightBottom[i] || 0;
+            hd[i * 4 + 2] = s.solidMask[i] ? 1.0 : 0.0;
+            hd[i * 4 + 3] = 1.0;
+        }
+        gl.bindTexture(gl.TEXTURE_2D, this.windHeightTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, res, res, 0, gl.RGBA, gl.FLOAT, hd);
+    }
+
+    hasActiveWindErosion()
+    {
+        const s = this.windSimState;
+        if (!this.windSimEnabled || !s) return false;
+        // active if there is any accumulated erosion or if playing
+        if (s.playing) return true;
+        const arr = s.erosionDepth;
+        for (let i = 0; i < arr.length; i++) {
+            if (Math.abs(arr[i]) > 0.00005) return true;
+        }
+        return false;
+    }
+
+    _applyWindErosionIfActive()
+    {
+        if (!this.hasActiveWindErosion()) {
+            this.sdfVolTex = this.sdfBaseVolTex;
+            return;
+        }
+        this._applyWindErosionVolumeGpu();
+    }
+
+    _applyWindErosionVolumeGpu()
+    {
+        const gl = this.gl;
+        const prog = this.windErosionApplyProg;
+        const s = this.windSimState;
+        if (!gl || !prog || !s) {
+            this.sdfVolTex = this.sdfBaseVolTex;
+            return;
+        }
+
+        this.uploadWindSimTextures();
+
+        // Ensure we have the FBO bound for slice rendering.
+        const res = this.volRes;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.bakeFbo);
+        gl.viewport(0, 0, res, res);
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.BLEND);
+        gl.bindVertexArray(this.emptyVao);
+
+        gl.useProgram(prog);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_3D, this.sdfBaseVolTex);
+        gl.uniform1i(gl.getUniformLocation(prog, 'uSrcVol'), 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, this.windErosionTex);
+        gl.uniform1i(gl.getUniformLocation(prog, 'uErosionTex'), 1);
+
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, this.windHeightTex);
+        gl.uniform1i(gl.getUniformLocation(prog, 'uHeightTex'), 2);
+
+        gl.uniform3fv(gl.getUniformLocation(prog, 'uVolMin'), this.volMin);
+        gl.uniform3fv(gl.getUniformLocation(prog, 'uVolMax'), this.volMax);
+        gl.uniform4f(gl.getUniformLocation(prog, 'uWindBounds'), s.minX, s.maxX, s.minZ, s.maxZ);
+
+        // Wind direction from the sim state (updated per tick). Fallback to params.
+        const dirX = Number.isFinite(s._windDirX) ? s._windDirX : 0.819;
+        const dirZ = Number.isFinite(s._windDirZ) ? s._windDirZ : 0.574;
+        const dLen = Math.hypot(dirX, dirZ) || 1;
+        gl.uniform2f(gl.getUniformLocation(prog, 'uWindDir'), dirX / dLen, dirZ / dLen);
+        gl.uniform1f(gl.getUniformLocation(prog, 'uWindStrength'), 1.0);
+        gl.uniform1f(gl.getUniformLocation(prog, 'uMaxErosionDepth'), (this.windSimParams?.maxErosionDepth ?? 0.45));
+
+        this._runVolumeSlices(prog, this.sdfWindVolTex);
+        this.sdfVolTex = this.sdfWindVolTex;
+
+        // restore texture bindings
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_3D, null);
+    }
+
+    /**
+     * Re-apply wind erosion on top of the existing base volume (no full rebake).
+     * Call after a wind simulation tick updates the erosion grid.
+     */
+    reapplyWindErosion()
+    {
+        if (!this.gl || !this.gpuVolBakeSupported) return;
+        const gl = this.gl;
+        const res = this.volRes;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.bakeFbo);
+        gl.viewport(0, 0, res, res);
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.BLEND);
+        gl.bindVertexArray(this.emptyVao);
+
+        this._applyWindErosionIfActive();
 
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_3D, null);
@@ -5014,6 +5305,123 @@ export class RockFormation2Viewport
         }
     }
 
+    _renderWindDebugOverlay(ctx, cam, cssW, cssH)
+    {
+        if (!this.windDebugEnabled || !this.windSimEnabled) return;
+        const s = this.windSimState;
+        const p = this.windSimParams;
+        if (!s || !p) return;
+
+        // Build/reuse debug field (same reference wind-field model).
+        const now = performance.now();
+        const key = [
+            Math.round((p.windAzimuth ?? 0) * 10),
+            Math.round((p.windSpeed ?? 0) * 100),
+            Math.round((p.windTurbulence ?? 0) * 100),
+            Math.round((p.windStreamlining ?? 0) * 100),
+            p.windShiftMode ?? 0,
+            Math.round((p.windShiftRange ?? 0)),
+            Math.round((p.windShiftPeriod ?? 0)),
+            s.stepCount || 0,
+            s.gridRes || 0
+        ].join('|');
+        const age = now - (this.windDebugFieldBuiltAt || 0);
+        if (!this.windDebugField || key !== this.windDebugFieldKey || age > 250) {
+            this.windDebugField = buildRock2WindDebugField(s, p, { divisions: 15 });
+            this.windDebugFieldKey = key;
+            this.windDebugFieldBuiltAt = now;
+        }
+
+        const field = this.windDebugField;
+        if (!field || !field.arrows || field.arrows.length === 0) return;
+
+        const arrows = field.arrows;
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let i = 0; i < arrows.length; i++) {
+            const a = arrows[i];
+            const b = this._projectWorldPoint(a.x, a.y, a.z, cam, cssW, cssH);
+            if (!b) continue;
+            if (b.sx < -60 || b.sx > cssW + 60 || b.sy < -60 || b.sy > cssH + 60) continue;
+
+            if (!a.active) {
+                ctx.strokeStyle = 'rgba(200,215,225,0.22)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.arc(b.sx, b.sy, 2.0, 0, Math.PI * 2);
+                ctx.stroke();
+                continue;
+            }
+
+            const t = this._projectWorldPoint(a.tipX, a.tipY, a.tipZ, cam, cssW, cssH);
+            if (!t) continue;
+            const dx = t.sx - b.sx;
+            const dy = t.sy - b.sy;
+            const dl = Math.hypot(dx, dy);
+            if (dl < 3) continue;
+
+            const [r, g, bl] = windSpeedColor(a.speedNorm);
+            const alpha = 0.30 + 0.60 * Math.max(0, Math.min(1, a.exposure || 0));
+            ctx.strokeStyle = `rgba(${r},${g},${bl},${alpha.toFixed(2)})`;
+            ctx.fillStyle = ctx.strokeStyle;
+            ctx.lineWidth = 1.2 + 1.0 * a.speedNorm;
+            ctx.beginPath();
+            ctx.moveTo(b.sx, b.sy);
+            ctx.lineTo(t.sx, t.sy);
+            ctx.stroke();
+
+            const ux = dx / dl;
+            const uy = dy / dl;
+            const ah = Math.min(8, 3 + dl * 0.22);
+            const aw = ah * 0.45;
+            ctx.beginPath();
+            ctx.moveTo(t.sx, t.sy);
+            ctx.lineTo(t.sx - ux * ah - uy * aw, t.sy - uy * ah + ux * aw);
+            ctx.lineTo(t.sx - ux * ah + uy * aw, t.sy - uy * ah - ux * aw);
+            ctx.closePath();
+            ctx.fill();
+
+            // Travel pulse (same as reference debug) so direction reads clearly.
+            if (dl > 14) {
+                const phase = (now * 0.00035 * (0.4 + a.speedNorm) + ((i * 37) % 101) / 101) % 1;
+                ctx.fillStyle = 'rgba(255,255,255,0.85)';
+                ctx.beginPath();
+                ctx.arc(b.sx + dx * phase, b.sy + dy * phase, 1.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Legend / compass readout
+        const meta = field.meta;
+        if (meta && meta.compass) {
+            const c = meta.compass;
+            const lines = [
+                `WIND DEBUG (same reference model)`,
+                `FROM ${c.fromPoint} (${Math.round(c.fromDeg)}°)  →  TOWARD ${c.towardPoint} (${Math.round(c.towardDeg)}°)`,
+                `speed ${Math.round((meta.windSpeed || 0) * 100)}% · mode ${meta.shiftMode} · step ${meta.stepCount || 0}`
+            ];
+            ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            const pad = 8;
+            const lineH = 15;
+            let boxW = 0;
+            for (const line of lines) boxW = Math.max(boxW, ctx.measureText(line).width);
+            const bx = 12, by = 12;
+            ctx.fillStyle = 'rgba(8,12,18,0.62)';
+            ctx.fillRect(bx, by, boxW + pad * 2, lines.length * lineH + pad * 2 - 2);
+            ctx.strokeStyle = 'rgba(125,211,252,0.35)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(bx, by, boxW + pad * 2, lines.length * lineH + pad * 2 - 2);
+            for (let li = 0; li < lines.length; li++) {
+                ctx.fillStyle = li === 0 ? '#7dd3fc' : 'rgba(230,240,248,0.92)';
+                ctx.fillText(lines[li], bx + pad, by + pad + li * lineH);
+            }
+        }
+
+        ctx.restore();
+    }
+
     _renderGizmoOverlay(cam)
     {
         const ov = this.overlayCanvas;
@@ -5033,6 +5441,9 @@ export class RockFormation2Viewport
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, cssW, cssH);
+
+        // Wind erosion debug overlay (same reference wind-field model). Drawn before gizmos.
+        this._renderWindDebugOverlay(ctx, cam, cssW, cssH);
 
         this._screenHandles = [];
         this._screenSplineSegs = [];
