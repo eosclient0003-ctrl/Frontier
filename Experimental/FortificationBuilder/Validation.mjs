@@ -105,10 +105,10 @@ try {
       }
     },
     {
-      name: "fortress-spline-twintower",
+      name: "hybrid-spline-twintower",
       run: () => {
         loadPreset("citadel");
-        cfg.wallSystem = "fortress";
+        cfg.wallSystem = "hybrid";
         cfg.pathMode = "spline";
         cfg.gateStyle = "twin_tower";
         cfg.gateOpen = 45;
@@ -204,7 +204,7 @@ try {
         throw new Error(`fortress missing bunkers/turret/details: bunkers=${[...bunkersFound].join(",")}, skulls=${skulls}, radar=${radar}, quad=${quadTurret}`);
       }
     }
-    if (tc.name === "preset:citadel" || tc.name.startsWith("fortress-")) {
+    if (tc.name === "preset:citadel" || tc.name.startsWith("fortress-") || tc.name.startsWith("hybrid-")) {
       if (wallRuns < 4 || watchtowers < 2 || gatehouses !== 1 || !bunkersFound.has("Sentinel_Defense_Turret")) {
         throw new Error(`${tc.name}: missing citadel structures (walls=${wallRuns}, towers=${watchtowers}, gates=${gatehouses}, bunkers=${[...bunkersFound].join(",")})`);
       }
