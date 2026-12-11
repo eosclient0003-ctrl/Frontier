@@ -188,12 +188,13 @@
     </label>
   </div>
 
-  <div class="sec">Add Reference Bunkers</div>
+  <div class="sec">Add Reference Bunkers &amp; Turrets</div>
   <div class="btn-grid-2" id="bunkerAddBtns">
     <button class="btn" data-add-bunker="pillbox_tier">+ Tiered Pillbox</button>
     <button class="btn" data-add-bunker="buttressed_pillbox">+ Buttressed</button>
     <button class="btn" data-add-bunker="aa_emplacement">+ AA Gun + Radar</button>
     <button class="btn" data-add-bunker="infantry_command">+ Command Bunker</button>
+    <button class="btn primary" data-add-bunker="sentinel_turret" style="grid-column:1 / -1;">+ Sentinel Cannon Turret</button>
   </div>
   <div class="vertex-list" id="bunkerList" style="margin-top:6px;max-height:110px;"></div>
   <div class="card" id="bunkerInspector" style="margin-top:6px;">
@@ -465,6 +466,26 @@ const MATS = {
     bumpScale: 0.018,
     roughness: 0.78,
     metalness: 0.22
+  }),
+  sentinelOlive: new THREE.MeshStandardMaterial({
+    color: 0x748251,
+    map: armorTex.map,
+    bumpMap: armorTex.bumpMap,
+    bumpScale: 0.018,
+    roughness: 0.68,
+    metalness: 0.24
+  }),
+  sentinelOchre: new THREE.MeshStandardMaterial({
+    color: 0xc29e47,
+    map: armorTex.map,
+    roughness: 0.62,
+    metalness: 0.18
+  }),
+  sentinelDark: new THREE.MeshStandardMaterial({
+    color: 0x3b4036,
+    map: armorTex.map,
+    roughness: 0.64,
+    metalness: 0.45
   }),
   bronzeGrate: new THREE.MeshStandardMaterial({
     color: 0x6c5844,
@@ -1741,11 +1762,273 @@ function buildInfantryCommandBunker() {
   return grp;
 }
 
+function makeSentinelBadgeMat() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#748251";
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = "#d9a938";
+  ctx.beginPath();
+  ctx.arc(64, 64, 44, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#5c683f";
+  ctx.beginPath();
+  ctx.moveTo(64, 64);
+  ctx.lineTo(108, 30);
+  ctx.lineTo(108, 64);
+  ctx.closePath();
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.56, metalness: 0.18 });
+}
+const sentinelBadgeMat = makeSentinelBadgeMat();
+
+/**
+ * PLACEABLE TURRET: Armored Sentinel Heavy Cannon Pedestal Turret (Concept Sheet)
+ */
+function buildSentinelTurret() {
+  const grp = new THREE.Group();
+  grp.name = "Sentinel_Defense_Turret";
+
+  // 1. Stepped Dark Base Plinth
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 1.04, 0.14, 12), MATS.sentinelDark);
+  plinth.position.y = 0.07;
+  plinth.castShadow = plinth.receiveShadow = true;
+  grp.add(plinth);
+
+  const plinthLip = new THREE.Mesh(new THREE.CylinderGeometry(0.89, 0.94, 0.08, 12), MATS.sentinelDark);
+  plinthLip.position.y = 0.16;
+  grp.add(plinthLip);
+
+  // 2. Tapered Olive-Drab Armored Pedestal Tower
+  const towerH = 1.42;
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.67, 0.89, towerH, 12), MATS.sentinelOlive);
+  tower.position.y = 0.16 + towerH * 0.5;
+  tower.castShadow = tower.receiveShadow = true;
+  grp.add(tower);
+
+  // Ochre/Mustard Painted Lower Hazard Stripe Band
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.835, 0.878, 0.22, 12), MATS.sentinelOchre);
+  stripe.position.y = 0.34;
+  stripe.castShadow = true;
+  grp.add(stripe);
+
+  // Vertical Armor Panel Seam Ribs + Latches around the Pedestal
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.15;
+    const seamGrp = new THREE.Group();
+    seamGrp.rotation.y = a;
+    grp.add(seamGrp);
+
+    const seamRib = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.38, 0.05), MATS.sentinelDark);
+    seamRib.position.set(0, 0.87, 0.78);
+    seamRib.rotation.x = -0.15;
+    seamGrp.add(seamRib);
+
+    for (const ly of [0.56, 1.24]) {
+      const latch = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.07), MATS.gunmetal);
+      latch.position.set(0.06, ly, ly < 1 ? 0.81 : 0.71);
+      seamGrp.add(latch);
+    }
+  }
+
+  // 3. Recessed Cooling Louver Collar + Vertical Structural Ribs
+  const louverCore = new THREE.Mesh(new THREE.CylinderGeometry(0.60, 0.62, 0.22, 12), MATS.shadowRecess);
+  louverCore.position.y = 1.67;
+  grp.add(louverCore);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.10), MATS.sentinelDark);
+    rib.position.set(Math.sin(a) * 0.63, 1.67, Math.cos(a) * 0.63);
+    rib.rotation.y = a;
+    grp.add(rib);
+  }
+
+  // 4. Beveled Slewing Ring / Turret Collar
+  const collarLower = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.66, 0.18, 12), MATS.sentinelOlive);
+  collarLower.position.y = 1.87;
+  collarLower.castShadow = collarLower.receiveShadow = true;
+  grp.add(collarLower);
+
+  const collarTop = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.76, 0.10, 12), MATS.sentinelDark);
+  collarTop.position.y = 2.00;
+  collarTop.castShadow = true;
+  grp.add(collarTop);
+
+  // 5. Rotating Turret Yoke & Hydraulic Elevation Cradle
+  const head = new THREE.Group();
+  head.name = "Sentinel_Turret_Head";
+  head.position.y = 2.05;
+  grp.add(head);
+
+  const slewingDeck = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.68, 0.10, 12), MATS.sentinelDark);
+  slewingDeck.position.y = 0.05;
+  head.add(slewingDeck);
+
+  // Twin Hydraulic Cheek Drums & A-Frame Linkage Struts
+  for (const s of [-1, 1]) {
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.22, 12), MATS.sentinelDark);
+    drum.rotation.z = Math.PI * 0.5;
+    drum.position.set(s * 0.44, 0.24, -0.10);
+    drum.castShadow = true;
+    head.add(drum);
+
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.48, 0.22), MATS.gunmetal);
+    strut.position.set(s * 0.24, 0.34, 0.08);
+    strut.rotation.x = 0.26;
+    strut.castShadow = true;
+    head.add(strut);
+
+    const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.44, 8), MATS.silverPipe);
+    piston.position.set(s * 0.24, 0.32, -0.12);
+    piston.rotation.x = -0.35;
+    head.add(piston);
+  }
+
+  // 6. Elevated Heavy Rail/Autocannon Receiver & Armored Barrel Shroud
+  const elev = new THREE.Group();
+  elev.position.set(0, 0.56, -0.02);
+  elev.rotation.x = -0.21; // Pitched upward ~12 deg like reference concept art
+  head.add(elev);
+
+  const breech = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.44, 1.08), MATS.sentinelDark);
+  breech.position.set(0, 0.04, -0.22);
+  breech.castShadow = breech.receiveShadow = true;
+  elev.add(breech);
+
+  const breechTopCover = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.16, 0.86), MATS.sentinelOlive);
+  breechTopCover.position.set(0, 0.30, -0.24);
+  breechTopCover.castShadow = true;
+  elev.add(breechTopCover);
+
+  // Inner Gunmetal Barrel Core & Underside Recoil Spine
+  const barrelCore = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.095, 2.30, 12), MATS.gunmetal);
+  barrelCore.rotation.x = Math.PI * 0.5;
+  barrelCore.position.set(0, 0.04, 1.38);
+  barrelCore.castShadow = true;
+  elev.add(barrelCore);
+
+  const underRail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 1.72), MATS.sentinelDark);
+  underRail.position.set(0, -0.07, 1.06);
+  underRail.castShadow = true;
+  elev.add(underRail);
+
+  // Tapered Olive-Drab Armored Barrel Shroud (Extruded Profile along Z)
+  const shroudShape = new THREE.Shape();
+  shroudShape.moveTo(0.28, -0.04);
+  shroudShape.lineTo(1.75, 0.00);
+  shroudShape.lineTo(1.88, 0.15);
+  shroudShape.lineTo(0.28, 0.22);
+  shroudShape.closePath();
+  const shroudGeo = new THREE.ExtrudeGeometry(shroudShape, {
+    depth: 0.24, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1
+  });
+  shroudGeo.translate(0, 0, -0.12);
+  shroudGeo.rotateY(-Math.PI * 0.5);
+  const shroudMesh = new THREE.Mesh(shroudGeo, MATS.sentinelOlive);
+  shroudMesh.position.set(0, 0.02, 0.12);
+  shroudMesh.castShadow = shroudMesh.receiveShadow = true;
+  elev.add(shroudMesh);
+
+  // Mustard/Ochre Painted Muzzle Shroud Collar
+  const muzzleOchre = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.20, 0.32), MATS.sentinelOchre);
+  muzzleOchre.position.set(0, 0.10, 2.02);
+  muzzleOchre.castShadow = true;
+  elev.add(muzzleOchre);
+
+  // Heavy Stepped Dark Gunmetal Muzzle Brake
+  const brakeBase = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.105, 0.26, 10), MATS.sentinelDark);
+  brakeBase.rotation.x = Math.PI * 0.5;
+  brakeBase.position.set(0, 0.04, 2.42);
+  brakeBase.castShadow = true;
+  elev.add(brakeBase);
+
+  const brakeTip = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.085, 0.18, 10), MATS.gunmetal);
+  brakeTip.rotation.x = Math.PI * 0.5;
+  brakeTip.position.set(0, 0.04, 2.62);
+  elev.add(brakeTip);
+
+  // 7. Rear-Left Triple/Quad Smoke-Grenade Discharger Tubes
+  const smokePod = new THREE.Group();
+  smokePod.position.set(-0.44, 0.20, -0.48);
+  smokePod.rotation.set(-0.48, -0.25, 0.28);
+  elev.add(smokePod);
+
+  const smokeBase = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.28), MATS.sentinelDark);
+  smokePod.add(smokeBase);
+  for (const sx of [-0.06, 0.06]) {
+    for (const sz of [-0.07, 0.07]) {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.26, 8), MATS.gunmetal);
+      tube.position.set(sx, 0.14, sz);
+      tube.rotation.x = -0.22;
+      tube.castShadow = true;
+      smokePod.add(tube);
+    }
+  }
+
+  // 8. Bolt-On Front-Right Asymmetric Gun Mantlet Shield + Yellow Emblem Badge
+  const shieldShape = new THREE.Shape();
+  shieldShape.moveTo(-0.34, -0.36);
+  shieldShape.lineTo(0.28, -0.30);
+  shieldShape.lineTo(0.36, 0.18);
+  shieldShape.lineTo(0.20, 0.38);
+  shieldShape.lineTo(-0.24, 0.42);
+  shieldShape.lineTo(-0.36, 0.20);
+  shieldShape.closePath();
+  const shieldGeo = new THREE.ExtrudeGeometry(shieldShape, {
+    depth: 0.10, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 1
+  });
+  shieldGeo.translate(0, 0, -0.05);
+  const gunShield = new THREE.Mesh(shieldGeo, MATS.sentinelOlive);
+  gunShield.position.set(0.34, 0.12, 0.34);
+  gunShield.rotation.y = 0.14;
+  gunShield.rotation.x = -0.10;
+  gunShield.castShadow = gunShield.receiveShadow = true;
+  elev.add(gunShield);
+
+  const badge = new THREE.Mesh(new THREE.CircleGeometry(0.11, 16), sentinelBadgeMat);
+  badge.position.set(0.10, -0.08, 0.08);
+  gunShield.add(badge);
+
+  for (const [bx, by] of [[-0.22, 0.26], [0.22, 0.20], [-0.20, -0.22]]) {
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.04, 6), MATS.sentinelDark);
+    bolt.rotation.x = Math.PI * 0.5;
+    bolt.position.set(bx, by, 0.07);
+    gunShield.add(bolt);
+  }
+
+  // 9. Bolt-On Side Ammo/Sensor Pod Box with Ochre Forward Bumper
+  const sidePod = new THREE.Group();
+  sidePod.position.set(0.56, -0.14, -0.18);
+  elev.add(sidePod);
+
+  const podBody = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.40, 0.72), MATS.sentinelOlive);
+  podBody.castShadow = podBody.receiveShadow = true;
+  sidePod.add(podBody);
+
+  const podOchreFront = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.36, 0.14), MATS.sentinelOchre);
+  podOchreFront.position.set(0, 0, 0.39);
+  podOchreFront.castShadow = true;
+  sidePod.add(podOchreFront);
+
+  // Rear left counterweight pod
+  const leftCheek = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.52), MATS.sentinelDark);
+  leftCheek.position.set(-0.44, -0.10, -0.22);
+  leftCheek.castShadow = true;
+  elev.add(leftCheek);
+
+  return grp;
+}
+
 function createBunkerMesh(type) {
   if (type === "pillbox_tier") return buildTieredPillboxBunker();
   if (type === "buttressed_pillbox") return buildButtressedBunker();
   if (type === "aa_emplacement") return buildAARadarEmplacement();
   if (type === "infantry_command") return buildInfantryCommandBunker();
+  if (type === "sentinel_turret") return buildSentinelTurret();
   return buildTieredPillboxBunker();
 }
 
@@ -2326,7 +2609,8 @@ const PRESETS = {
       { type: "pillbox_tier", x: -8.5, z: -8.5, rotDeg: 35, scale: 1.0 },
       { type: "buttressed_pillbox", x: 1.5, z: -10.0, rotDeg: 10, scale: 1.0 },
       { type: "aa_emplacement", x: 11.0, z: -6.5, rotDeg: -25, scale: 1.0 },
-      { type: "infantry_command", x: -0.5, z: 1.2, rotDeg: 20, scale: 1.05 }
+      { type: "infantry_command", x: -0.5, z: 1.2, rotDeg: 20, scale: 1.05 },
+      { type: "sentinel_turret", x: 8.2, z: 3.0, rotDeg: 15, scale: 1.15 }
     ],
     pts: [
       { x: -16.0, z: -2.0, mode: "auto" },
@@ -2343,7 +2627,9 @@ const PRESETS = {
     gunPit: [-12.5, 4.5],
     bunkers: [
       { type: "pillbox_tier", x: -10.5, z: -7.5, rotDeg: 25, scale: 0.95 },
-      { type: "aa_emplacement", x: 11.5, z: -6.5, rotDeg: -20, scale: 0.95 }
+      { type: "aa_emplacement", x: 11.5, z: -6.5, rotDeg: -20, scale: 0.95 },
+      { type: "sentinel_turret", x: -5.4, z: 11.2, rotDeg: -12, scale: 1.15 },
+      { type: "sentinel_turret", x: 5.4, z: 11.2, rotDeg: 12, scale: 1.15 }
     ],
     pts: [
       { x: -17.5, z: -3.5, mode: "auto" },
@@ -2845,7 +3131,8 @@ function refreshOutlinerUI(nodeSummaries, edgeCount) {
     pillbox_tier: "Tiered Pillbox",
     buttressed_pillbox: "Buttressed Bunker",
     aa_emplacement: "AA + Radar Pit",
-    infantry_command: "Command Bunker"
+    infantry_command: "Command Bunker",
+    sentinel_turret: "Sentinel Turret"
   };
   const bList = document.getElementById("bunkerList");
   bList.innerHTML = "";

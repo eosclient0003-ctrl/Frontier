@@ -36,7 +36,7 @@ const makeEl = () => ({
   appendChild: noop, innerHTML: "", textContent: "", value: "1.10", disabled: false,
   getContext: () => ({
     fillRect: noop, clearRect: noop, strokeRect: noop, fillText: noop,
-    beginPath: noop, arc: noop, fill: noop, moveTo: noop, lineTo: noop, stroke: noop,
+    beginPath: noop, closePath: noop, arc: noop, fill: noop, moveTo: noop, lineTo: noop, stroke: noop,
     save: noop, restore: noop, translate: noop, rotate: noop,
     fillStyle: "", strokeStyle: "", lineWidth: 1, font: "", textAlign: "", textBaseline: ""
   }),
@@ -165,7 +165,7 @@ try {
       if (o.name === "Fortress_Wall_Segment") wallRuns++;
       if (o.name === "Fortress_Watchtower") watchtowers++;
       if (o.name === "Fortress_Blast_Gatehouse") gatehouses++;
-      if (["Tiered_Pillbox_Bunker", "Buttressed_Bunker", "AA_Radar_Emplacement", "Infantry_Command_Bunker"].includes(o.name)) {
+      if (["Tiered_Pillbox_Bunker", "Buttressed_Bunker", "AA_Radar_Emplacement", "Infantry_Command_Bunker", "Sentinel_Defense_Turret"].includes(o.name)) {
         bunkersFound.add(o.name);
       }
       if (o.name === "Skull_Medallion") skulls++;
@@ -200,13 +200,13 @@ try {
       if (crossroads < 1) throw new Error(`${tc.name}: expected crossroads junction >= 1, got ${crossroads}`);
     }
     if (tc.name === "preset:fortress") {
-      if (bunkersFound.size !== 4 || skulls < 8 || radar < 1 || quadTurret < 1) {
-        throw new Error(`fortress missing bunkers/details: bunkers=${[...bunkersFound].join(",")}, skulls=${skulls}, radar=${radar}, quad=${quadTurret}`);
+      if (bunkersFound.size !== 5 || skulls < 8 || radar < 1 || quadTurret < 1) {
+        throw new Error(`fortress missing bunkers/turret/details: bunkers=${[...bunkersFound].join(",")}, skulls=${skulls}, radar=${radar}, quad=${quadTurret}`);
       }
     }
     if (tc.name === "preset:citadel" || tc.name.startsWith("fortress-")) {
-      if (wallRuns < 4 || watchtowers < 2 || gatehouses !== 1) {
-        throw new Error(`${tc.name}: missing citadel structures (walls=${wallRuns}, towers=${watchtowers}, gates=${gatehouses})`);
+      if (wallRuns < 4 || watchtowers < 2 || gatehouses !== 1 || !bunkersFound.has("Sentinel_Defense_Turret")) {
+        throw new Error(`${tc.name}: missing citadel structures (walls=${wallRuns}, towers=${watchtowers}, gates=${gatehouses}, bunkers=${[...bunkersFound].join(",")})`);
       }
     }
     console.log(`[OK] ${tc.name.padEnd(28)} | meshes=${meshCount} | walls=${wallRuns} | towers=${watchtowers} | gates=${gatehouses} | bunkers=${bunkersFound.size} | inverted=0`);
