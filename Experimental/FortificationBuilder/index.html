@@ -2151,7 +2151,28 @@ function buildMiteredLayer(grp, pA, mA, pB, mB, wBotA, wTopA, wBotB, wTopB, yBot
 }
 
 /**
- * Brutalist Fortress Wall Segment between pA and pB with deep monumental proportions matching concept sheet.
+ * Builds a clean outward-wound trapezoidal frustum box (wider at base, thinner at top).
+ */
+function buildTaperedTrapezoidBox(wBot, dBot, wTop, dTop, h, mat, name = "TrapBox") {
+  const xb = wBot * 0.5, zb = dBot * 0.5, xt = wTop * 0.5, zt = dTop * 0.5;
+  const bLF = new THREE.Vector3(-xb, 0, zb), bRF = new THREE.Vector3(xb, 0, zb);
+  const bRB = new THREE.Vector3(xb, 0, -zb), bLB = new THREE.Vector3(-xb, 0, -zb);
+  const tLF = new THREE.Vector3(-xt, h, zt), tRF = new THREE.Vector3(xt, h, zt);
+  const tRB = new THREE.Vector3(xt, h, -zt), tLB = new THREE.Vector3(-xt, h, -zt);
+
+  const g = new THREE.Group();
+  g.name = name;
+  g.add(buildQuadMesh([tLB, tLF, tRF, tRB], mat, `${name}_Top`));
+  g.add(buildQuadMesh([bLF, bRF, tRF, tLF], mat, `${name}_F`));
+  g.add(buildQuadMesh([bRB, bLB, tLB, tRB], mat, `${name}_B`));
+  g.add(buildQuadMesh([bRF, bRB, tRB, tRF], mat, `${name}_R`));
+  g.add(buildQuadMesh([bLB, bLF, tLF, tLB], mat, `${name}_L`));
+  g.add(buildQuadMesh([bLB, bRB, bRF, bLF], mat, `${name}_Bot`));
+  return g;
+}
+
+/**
+ * Brutalist Fortress Wall Segment between pA and pB with true TRAPEZOIDAL cross-section (wider at base, thinner at top!).
  */
 function buildFortressWallRun(pA, mA, pB, mB, wallH, opts = {}) {
   const grp = new THREE.Group();
@@ -2164,21 +2185,21 @@ function buildFortressWallRun(pA, mA, pB, mB, wallH, opts = {}) {
   const hB = opts.hB ?? wallH;
   const isSloped = !!opts.isSloped;
 
-  // 1. Thick Foundation Plinth & Chamfered Lower Concrete Batter
-  buildMiteredLayer(grp, pA, mA, pB, mB, 1.54, 1.48, 1.54, 1.48, 0, 0.34, 0, 0.34, MATS_CITADEL.dark, "WallPlinth");
-  buildMiteredLayer(grp, pA, mA, pB, mB, 1.46, 1.00, 1.46, 1.00, 0.34, Math.min(hA, hB) * 0.27 + 0.14, 0.34, Math.min(hA, hB) * 0.27 + 0.14, MATS_CITADEL.wall, "WallBatter");
+  // 1. Wide Flared Foundation Plinth & Lower Trapezoidal Batter Skirt
+  buildMiteredLayer(grp, pA, mA, pB, mB, 1.72, 1.62, 1.72, 1.62, 0, 0.36, 0, 0.36, MATS_CITADEL.dark, "WallPlinth");
+  buildMiteredLayer(grp, pA, mA, pB, mB, 1.60, 1.16, 1.60, 1.16, 0.36, Math.min(hA, hB) * 0.28 + 0.14, 0.36, Math.min(hA, hB) * 0.28 + 0.14, MATS_CITADEL.wall, "WallBatter");
 
-  // 2. Main Deeply Recessed Concrete Curtain Core
-  buildMiteredLayer(grp, pA, mA, pB, mB, 0.94, 0.92, 0.94, 0.92, 0.34, hA - 0.66, 0.34, hB - 0.66, MATS_CITADEL.recess, "WallCore");
+  // 2. Main Continuous Trapezoidal Battered Concrete Curtain Core (1.16m half-width at base -> 0.76m thin neck at top!)
+  buildMiteredLayer(grp, pA, mA, pB, mB, 1.16, 0.76, 1.16, 0.76, 0.36, hA - 0.66, 0.36, hB - 0.66, MATS_CITADEL.recess, "WallCore");
 
-  // 3. Dramatic Cantilevered Dark Shadow Soffit + Overhanging Parapet Cornice + Crenellation Base
+  // 3. Dramatic Cantilevered Dark Shadow Soffit + Overhanging Parapet Cornice + Tapered Top Parapet
   if (!isSloped) {
-    buildMiteredLayer(grp, pA, mA, pB, mB, 0.92, 1.38, 0.92, 1.38, hA - 0.66, hA - 0.40, hB - 0.66, hB - 0.40, MATS_CITADEL.dark, "WallSoffit");
-    buildMiteredLayer(grp, pA, mA, pB, mB, 1.38, 1.34, 1.38, 1.34, hA - 0.40, hA - 0.14, hB - 0.40, hB - 0.14, MATS_CITADEL.wall, "WallCornice");
-    buildMiteredLayer(grp, pA, mA, pB, mB, 1.30, 1.24, 1.30, 1.24, hA - 0.14, hA + 0.18, hB - 0.14, hB + 0.18, MATS_CITADEL.trim, "WallParapet");
+    buildMiteredLayer(grp, pA, mA, pB, mB, 0.76, 1.36, 0.76, 1.36, hA - 0.66, hA - 0.40, hB - 0.66, hB - 0.40, MATS_CITADEL.dark, "WallSoffit");
+    buildMiteredLayer(grp, pA, mA, pB, mB, 1.36, 1.30, 1.36, 1.30, hA - 0.40, hA - 0.14, hB - 0.40, hB - 0.14, MATS_CITADEL.wall, "WallCornice");
+    buildMiteredLayer(grp, pA, mA, pB, mB, 1.24, 1.12, 1.24, 1.12, hA - 0.14, hA + 0.18, hB - 0.14, hB + 0.18, MATS_CITADEL.trim, "WallParapet");
   } else {
-    buildMiteredLayer(grp, pA, mA, pB, mB, 0.94, 1.14, 0.94, 1.14, hA - 0.60, hA - 0.34, hB - 0.60, hB - 0.34, MATS_CITADEL.dark, "WingSoffit");
-    buildMiteredLayer(grp, pA, mA, pB, mB, 1.14, 1.08, 1.14, 1.08, hA - 0.34, hA, hB - 0.34, hB, MATS_CITADEL.trim, "WingCap");
+    buildMiteredLayer(grp, pA, mA, pB, mB, 0.78, 1.06, 0.78, 1.06, hA - 0.60, hA - 0.34, hB - 0.60, hB - 0.34, MATS_CITADEL.dark, "WingSoffit");
+    buildMiteredLayer(grp, pA, mA, pB, mB, 1.06, 0.96, 1.06, 0.96, hA - 0.34, hA, hB - 0.34, hB, MATS_CITADEL.trim, "WingCap");
   }
 
   if (!opts.skipDetails) {
@@ -2207,11 +2228,11 @@ function buildFortressWallRun(pA, mA, pB, mB, wallH, opts = {}) {
 }
 
 /**
- * Adds recessed curtain bay details strictly within bayLen * 0.84 so curves never overlap:
+ * Adds recessed curtain bay details tilted cleanly along the trapezoidal wall slope:
  * - Raised upper apron band + 4 crisp dark loophole embrasures (■ ■ ■ ■)
  * - Vertical panel divider ribs
  * - Deeply framed centered armored service doorway
- * - Tightly spaced corbel brackets under cantilevered soffit + top merlons & rooftop tech pods
+ * - Corbel brackets under cantilevered soffit + tapered merlons
  */
 function addWallBayDetails(grp, pos, yaw, bayLen, wallH, isSloped = false, showDoor = true) {
   const bay = new THREE.Group();
@@ -2219,78 +2240,92 @@ function addWallBayDetails(grp, pos, yaw, bayLen, wallH, isSloped = false, showD
   bay.rotation.y = yaw;
   grp.add(bay);
 
+  const yBot = 0.36, yTop = Math.max(1.2, wallH - 0.66);
+  const wBot = 1.16, wTop = 0.76;
+  const wAt = (y) => THREE.MathUtils.lerp(wBot, wTop, THREE.MathUtils.clamp((y - yBot) / (yTop - yBot), 0, 1));
+  const slopeAng = Math.atan2(wBot - wTop, yTop - yBot);
+
   const innerSpan = Math.max(0.95, bayLen * 0.82);
   for (const s of [-1, 1]) {
-    // Upper concrete fascia apron framing the 4-slit loophole row
+    // Upper concrete fascia apron + 4-slit dark loophole ports aligned to trapezoidal slope
+    const apronY = wallH - 0.96;
+    const apronX = s * (wAt(apronY) + 0.03);
     const apron = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, innerSpan), MATS_CITADEL.wall);
-    apron.position.set(s * 0.96, wallH - 0.92, 0);
+    apron.position.set(apronX, apronY, 0);
+    apron.rotation.z = s * slopeAng;
     bay.add(apron);
 
-    // Signature 4-dot horizontal loophole embrasures (■ ■ ■ ■) proudly recessed cleanly!
     const slitSpread = Math.min(0.42, innerSpan * 0.18);
     for (let k = -1.5; k <= 1.5; k += 1) {
       const port = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.15), MATS_CITADEL.void);
-      port.position.set(s * 1.03, wallH - 0.90, k * slitSpread);
+      port.position.set(apronX + s * 0.06, apronY + 0.02, k * slitSpread);
+      port.rotation.z = s * slopeAng;
       bay.add(port);
     }
 
-    // Vertical concrete panel ribs dividing the recessed bay
+    // Vertical trapezoidal-sloped concrete panel ribs dividing the recessed bay
+    const ribY = (yBot + yTop) * 0.5;
+    const ribH = Math.max(0.8, yTop - yBot - 0.55);
     for (const fz of [-innerSpan * 0.34, innerSpan * 0.34]) {
-      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.12, Math.max(0.8, wallH - 1.45), 0.12), MATS_CITADEL.wall);
-      rib.position.set(s * 0.95, (wallH - 0.72) * 0.5 + 0.18, fz);
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.12, ribH, 0.12), MATS_CITADEL.wall);
+      rib.position.set(s * (wAt(ribY) + 0.02), ribY, fz);
+      rib.rotation.z = s * slopeAng;
       bay.add(rib);
     }
 
-    // Centered deeply framed armored blast-hatch doorway at base of bay
+    // Centered deeply framed armored blast-hatch doorway hugging the sloped base wall
     if (showDoor && innerSpan >= 1.75) {
       const doorW = Math.min(1.08, innerSpan * 0.42);
-      const doorH = Math.min(1.85, wallH * 0.48);
-      const doorY = 0.34 + doorH * 0.5;
-      // Left/Right jambs + Top lintel hood creating true 3D recess shadow!
+      const doorH = Math.min(1.80, wallH * 0.46);
+      const doorY = 0.36 + doorH * 0.5;
+      const doorX = s * (wAt(doorY) + 0.06);
       for (const jz of [-doorW * 0.52, doorW * 0.52]) {
         const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.18, doorH, 0.16), MATS_CITADEL.trim);
-        jamb.position.set(s * 1.02, doorY, jz);
+        jamb.position.set(doorX, doorY, jz);
+        jamb.rotation.z = s * slopeAng;
         bay.add(jamb);
       }
+      const hoodY = 0.36 + doorH + 0.08;
       const hood = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, doorW + 0.30), MATS_CITADEL.trim);
-      hood.position.set(s * 1.04, 0.34 + doorH + 0.10, 0);
+      hood.position.set(s * (wAt(hoodY) + 0.09), hoodY, 0);
+      hood.rotation.z = s * slopeAng;
       bay.add(hood);
 
       const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.10, doorH - 0.04, doorW - 0.12), MATS_CITADEL.dark);
-      doorLeaf.position.set(s * 0.96, doorY, 0);
+      doorLeaf.position.set(doorX - s * 0.04, doorY, 0);
+      doorLeaf.rotation.z = s * slopeAng;
       bay.add(doorLeaf);
     }
 
-    // Corbel brackets under overhanging parapet + crenellated top merlons
+    // Corbel brackets bridging from thin upper waist out to overhanging parapet + tapered merlons
     if (!isSloped) {
       const corbCount = innerSpan >= 2.6 ? 4 : 2;
       for (let c = 0; c < corbCount; c++) {
         const cz = corbCount === 1 ? 0 : (-0.42 + (c / (corbCount - 1)) * 0.84) * innerSpan;
-        const corbel = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.28, 0.20), MATS_CITADEL.trim);
-        corbel.position.set(s * 1.12, wallH - 0.52, cz);
+        const corbel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.28, 0.20), MATS_CITADEL.trim);
+        corbel.position.set(s * 1.02, wallH - 0.52, cz);
         bay.add(corbel);
       }
 
       const merlonW = Math.min(1.25, innerSpan * 0.42);
       for (const mz of [-innerSpan * 0.26, innerSpan * 0.26]) {
-        const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, merlonW), MATS_CITADEL.trim);
-        merlon.position.set(s * 1.16, wallH + 0.30, mz);
-        merlon.castShadow = true;
+        const merlon = buildTaperedTrapezoidBox(0.24, merlonW, 0.14, merlonW * 0.88, 0.26, MATS_CITADEL.trim, "Merlon");
+        merlon.position.set(s * 1.08, wallH + 0.18, mz);
         bay.add(merlon);
       }
     }
   }
 
-  // Subtle rooftop armored comms/vent housings (seen poking above parapet in concept sheet!)
   if (!isSloped && innerSpan >= 2.2) {
-    const ventBox = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.38, 0.72), MATS_CITADEL.dark);
-    ventBox.position.set(-0.25, wallH + 0.36, 0.25);
+    const ventBox = buildTaperedTrapezoidBox(0.72, 0.76, 0.54, 0.58, 0.38, MATS_CITADEL.dark, "RoofVent");
+    ventBox.position.set(-0.22, wallH + 0.18, 0.25);
     bay.add(ventBox);
   }
 }
 
 /**
- * Monumental Stepped Buttress Pier with Triple Fat Hydraulic Cylinders (|||) in a Recessed Pocket
+ * Monumental Trapezoidal Buttress Pier (wide flared base tapering cleanly to thinner neck!)
+ * with Triple Fat Hydraulic Cylinders (|||) in a sloped base pocket.
  */
 function addWallButtressPier(grp, pos, yaw, wallH, isSloped = false) {
   const pier = new THREE.Group();
@@ -2299,53 +2334,51 @@ function addWallButtressPier(grp, pos, yaw, wallH, isSloped = false) {
   grp.add(pier);
 
   const pierH = isSloped ? wallH + 0.08 : wallH + 0.34;
-  // Main deep protruding pier shaft (2.82m front-to-back vs 1.92m wall core!)
-  const shaft = new THREE.Mesh(new THREE.BoxGeometry(2.74, pierH, 0.96), MATS_CITADEL.wall);
-  shaft.position.y = pierH * 0.5;
-  shaft.castShadow = shaft.receiveShadow = true;
-  pier.add(shaft);
-
-  // Heavy dark base plinth foot
-  const plinthFoot = new THREE.Mesh(new THREE.BoxGeometry(3.46, 0.40, 1.24), MATS_CITADEL.dark);
-  plinthFoot.position.y = 0.20;
-  plinthFoot.castShadow = plinthFoot.receiveShadow = true;
+  // 1. Wide Flared Base Plinth Foot
+  const plinthFoot = buildTaperedTrapezoidBox(3.76, 1.46, 3.58, 1.34, 0.40, MATS_CITADEL.dark, "PierPlinth");
   pier.add(plinthFoot);
 
-  // Stepped front/back armor pockets + Signature Triple Fat Vertical Hydraulic Cylinders (|||)
-  const cylH = Math.max(0.85, wallH * 0.38);
-  for (const s of [-1, 1]) {
-    const pocketFrame = new THREE.Mesh(new THREE.BoxGeometry(0.32, cylH + 0.28, 0.86), MATS_CITADEL.recess);
-    pocketFrame.position.set(s * 1.44, 0.40 + (cylH + 0.28) * 0.5, 0);
-    pier.add(pocketFrame);
+  // 2. Main Trapezoidal Buttress Column (3.52m wide at base -> 1.88m thin waist at top!)
+  const shaft = buildTaperedTrapezoidBox(3.52, 1.30, 1.88, 0.78, pierH - 0.40, MATS_CITADEL.wall, "PierTrap");
+  shaft.position.y = 0.40;
+  pier.add(shaft);
 
+  // 3. Trapezoidal Lower Side Pockets + Signature Triple Fat Hydraulic Cylinders (|||)
+  const cylH = Math.max(0.85, wallH * 0.38);
+  const pocket = buildTaperedTrapezoidBox(3.72, 1.06, 2.94, 0.88, cylH + 0.26, MATS_CITADEL.recess, "PierPocket");
+  pocket.position.y = 0.40;
+  pier.add(pocket);
+
+  for (const s of [-1, 1]) {
     for (const dz of [-0.22, 0, 0.22]) {
-      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.105, cylH, 10), MATS_CITADEL.trim);
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.105, cylH, 10), MATS_CITADEL.trim);
       cyl.position.set(s * 1.56, 0.40 + cylH * 0.5, dz);
+      cyl.rotation.z = s * 0.14;
       cyl.castShadow = true;
       pier.add(cyl);
 
       const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.10, 10), MATS_CITADEL.dark);
-      collar.position.set(s * 1.56, 0.40 + cylH - 0.10, dz);
+      collar.position.set(s * 1.50, 0.40 + cylH - 0.10, dz);
+      collar.rotation.z = s * 0.14;
       pier.add(collar);
     }
 
     if (!isSloped) {
-      const capCorbel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.30, 1.08), MATS_CITADEL.dark);
-      capCorbel.position.set(s * 1.38, wallH - 0.12, 0);
+      const capCorbel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.30, 1.02), MATS_CITADEL.dark);
+      capCorbel.position.set(s * 1.08, wallH - 0.12, 0);
       pier.add(capCorbel);
     }
   }
 
   if (!isSloped) {
-    const pierCap = new THREE.Mesh(new THREE.BoxGeometry(3.16, 0.28, 1.20), MATS_CITADEL.trim);
-    pierCap.position.y = pierH + 0.12;
-    pierCap.castShadow = true;
+    const pierCap = buildTaperedTrapezoidBox(2.58, 1.12, 2.74, 1.18, 0.28, MATS_CITADEL.trim, "PierCap");
+    pierCap.position.y = pierH;
     pier.add(pierCap);
   }
 }
 
 /**
- * Broad Stepped Brutalist Bastion Watchtower (end/corner towers matching concept sheet!)
+ * Broad Trapezoidal Stepped Brutalist Bastion Watchtower (flared wide base -> thinner upper waist -> overhanging command cap!)
  */
 function buildFortressWatchtower(pos, dir, wallH, heightMult = 1.24, widthScale = 1.0) {
   const grp = new THREE.Group();
@@ -2356,68 +2389,69 @@ function buildFortressWatchtower(pos, dir, wallH, heightMult = 1.24, widthScale 
   const th = wallH * heightMult;
   const w = 1.72 * widthScale;
 
-  // 1. Heavy Stepped Foundation Plinth
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(w * 2.28, 0.48, w * 2.28), MATS_CITADEL.dark);
-  plinth.position.y = 0.24;
-  plinth.castShadow = plinth.receiveShadow = true;
+  // 1. Wide Stepped Foundation Plinth
+  const plinth = buildTaperedTrapezoidBox(w * 2.52, w * 2.52, w * 2.38, w * 2.38, 0.48, MATS_CITADEL.dark, "TowerPlinth");
   grp.add(plinth);
 
-  // 2. Recessed Core + Protruding Corner Chamfer Pylons
-  const shaft = new THREE.Mesh(new THREE.BoxGeometry(w * 1.72, th - 0.48, w * 1.72), MATS_CITADEL.recess);
-  shaft.position.y = 0.48 + (th - 0.48) * 0.5;
-  shaft.castShadow = shaft.receiveShadow = true;
+  // 2. Main Trapezoidal Tapered Concrete Core (2.30w wide at base -> 1.40w thin upper waist!)
+  const shaft = buildTaperedTrapezoidBox(w * 2.30, w * 2.30, w * 1.40, w * 1.40, th - 0.48, MATS_CITADEL.recess, "TowerCore");
+  shaft.position.y = 0.48;
   grp.add(shaft);
 
+  // 4 Tapered Trapezoidal Corner Buttress Pylons hugging the sloped tower corners!
+  const cornerSlope = Math.atan2(w * 0.45, th - 0.48);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.58, th * 0.92, 0.58), MATS_CITADEL.wall);
-      pil.position.set(sx * w * 0.80, th * 0.46, sz * w * 0.80);
-      pil.castShadow = true;
+      const pil = buildTaperedTrapezoidBox(0.76, 0.76, 0.42, 0.42, th * 0.90, MATS_CITADEL.wall, "TowerPylon");
+      pil.position.set(sx * w * 0.72, 0.48, sz * w * 0.72);
+      pil.rotation.z = sx * cornerSlope * 0.65;
+      pil.rotation.x = -sz * cornerSlope * 0.65;
       grp.add(pil);
     }
   }
 
-  // Triple vertical hydraulic cylinders (|||) in recessed pockets on all 4 lower faces
+  // Trapezoidal Lower Cheek Pockets + Signature Triple Vertical Hydraulic Cylinders (|||) on all 4 faces
   const cylH = wallH * 0.36;
-  for (const [fx, fz, rotZ] of [[0, w * 0.96, false], [0, -w * 0.96, false], [w * 0.96, 0, true], [-w * 0.96, 0, true]]) {
-    const pad = new THREE.Mesh(
-      new THREE.BoxGeometry(rotZ ? 0.34 : w * 0.88, cylH + 0.24, rotZ ? w * 0.88 : 0.34),
-      MATS_CITADEL.dark
+  const baseSlope = Math.atan2(w * 0.45, th - 0.48);
+  for (const [fx, fz, rotZ] of [[0, w * 1.06, false], [0, -w * 1.06, false], [w * 1.06, 0, true], [-w * 1.06, 0, true]]) {
+    const pad = buildTaperedTrapezoidBox(
+      rotZ ? 0.44 : w * 1.08, rotZ ? w * 1.08 : 0.44,
+      rotZ ? 0.30 : w * 0.84, rotZ ? w * 0.84 : 0.30,
+      cylH + 0.24, MATS_CITADEL.dark, "TowerPocket"
     );
-    pad.position.set(fx, 0.48 + (cylH + 0.24) * 0.5, fz);
+    pad.position.set(fx, 0.48, fz);
     grp.add(pad);
 
     for (const d of [-0.22, 0, 0.22]) {
-      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.095, cylH, 10), MATS_CITADEL.trim);
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.102, cylH, 10), MATS_CITADEL.trim);
       cyl.position.set(fx + (rotZ ? (fx > 0 ? 0.14 : -0.14) : d), 0.48 + cylH * 0.5, fz + (rotZ ? d : (fz > 0 ? 0.14 : -0.14)));
+      if (rotZ) cyl.rotation.z = (fx > 0 ? 1 : -1) * baseSlope;
+      else cyl.rotation.x = (fz > 0 ? -1 : 1) * baseSlope;
       cyl.castShadow = true;
       grp.add(cyl);
     }
   }
 
-  // 3. Signature Stacked Double-Tier Overhanging Command Cap + Recessed Observation Window Band
-  const soffit = new THREE.Mesh(new THREE.BoxGeometry(w * 2.38, 0.26, w * 2.38), MATS_CITADEL.dark);
-  soffit.position.y = th + 0.02;
-  soffit.castShadow = true;
+  // 3. Dramatic Stacked Overhanging Command Cap flaring wide above the thin trapezoidal neck!
+  const soffit = buildTaperedTrapezoidBox(w * 1.48, w * 1.48, w * 2.26, w * 2.26, 0.26, MATS_CITADEL.dark, "TowerSoffit");
+  soffit.position.y = th - 0.08;
   grp.add(soffit);
 
-  const cap1 = new THREE.Mesh(new THREE.BoxGeometry(w * 2.52, 0.28, w * 2.52), MATS_CITADEL.wall);
-  cap1.position.y = th + 0.28;
-  cap1.castShadow = cap1.receiveShadow = true;
+  const cap1 = buildTaperedTrapezoidBox(w * 2.34, w * 2.34, w * 2.24, w * 2.24, 0.26, MATS_CITADEL.wall, "TowerCap1");
+  cap1.position.y = th + 0.18;
   grp.add(cap1);
 
-  const slitBand = new THREE.Mesh(new THREE.BoxGeometry(w * 1.62, 0.26, w * 1.62), MATS_CITADEL.void);
+  const slitBand = new THREE.Mesh(new THREE.BoxGeometry(w * 1.48, 0.26, w * 1.48), MATS_CITADEL.void);
   slitBand.position.y = th + 0.54;
   grp.add(slitBand);
 
-  const cap2 = new THREE.Mesh(new THREE.BoxGeometry(w * 2.15, 0.26, w * 2.15), MATS_CITADEL.trim);
-  cap2.position.y = th + 0.80;
-  cap2.castShadow = true;
+  const cap2 = buildTaperedTrapezoidBox(w * 2.04, w * 2.04, w * 1.88, w * 1.88, 0.26, MATS_CITADEL.trim, "TowerCap2");
+  cap2.position.y = th + 0.68;
   grp.add(cap2);
 
-  // Asymmetric rooftop sensor box + comms mast
-  const cupola = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.34, w * 0.96), MATS_CITADEL.recess);
-  cupola.position.set(-0.22, th + 1.08, -0.18);
+  // Asymmetric rooftop sensor housing + comms mast
+  const cupola = buildTaperedTrapezoidBox(w * 0.96, w * 0.96, w * 0.78, w * 0.78, 0.34, MATS_CITADEL.recess, "TowerCupola");
+  cupola.position.set(-0.22, th + 0.94, -0.18);
   grp.add(cupola);
 
   const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.052, 1.85, 6), MATS.gunmetal);
