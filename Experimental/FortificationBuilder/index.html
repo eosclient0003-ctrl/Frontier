@@ -2091,15 +2091,19 @@ const doorSteelMat = makeDoorSteelMat();
  * Builds a watertight mitered prism strip along segment pA -> pB with exact end miter vectors mA, mB.
  */
 function buildMiteredLayer(grp, pA, mA, pB, mB, wBotA, wTopA, wBotB, wTopB, yBotA, yTopA, yBotB, yTopB, mat, name) {
-  const aBL = pA.clone().addScaledVector(mA, -wBotA).setY(yBotA);
-  const aBR = pA.clone().addScaledVector(mA, wBotA).setY(yBotA);
-  const aTL = pA.clone().addScaledVector(mA, -wTopA).setY(yTopA);
-  const aTR = pA.clone().addScaledVector(mA, wTopA).setY(yTopA);
+  buildMiteredStrip(grp, pA, mA, pB, mB, -wBotA, wBotA, -wTopA, wTopA, -wBotB, wBotB, -wTopB, wTopB, yBotA, yTopA, yBotB, yTopB, mat, name);
+}
 
-  const bBL = pB.clone().addScaledVector(mB, -wBotB).setY(yBotB);
-  const bBR = pB.clone().addScaledVector(mB, wBotB).setY(yBotB);
-  const bTL = pB.clone().addScaledVector(mB, -wTopB).setY(yTopB);
-  const bTR = pB.clone().addScaledVector(mB, wTopB).setY(yTopB);
+function buildMiteredStrip(grp, pA, mA, pB, mB, xLA_bot, xRA_bot, xLA_top, xRA_top, xLB_bot, xRB_bot, xLB_top, xRB_top, yBotA, yTopA, yBotB, yTopB, mat, name) {
+  const aBL = pA.clone().addScaledVector(mA, xLA_bot).setY(yBotA);
+  const aBR = pA.clone().addScaledVector(mA, xRA_bot).setY(yBotA);
+  const aTL = pA.clone().addScaledVector(mA, xLA_top).setY(yTopA);
+  const aTR = pA.clone().addScaledVector(mA, xRA_top).setY(yTopA);
+
+  const bBL = pB.clone().addScaledVector(mB, xLB_bot).setY(yBotB);
+  const bBR = pB.clone().addScaledVector(mB, xRB_bot).setY(yBotB);
+  const bTL = pB.clone().addScaledVector(mB, xLB_top).setY(yTopB);
+  const bTR = pB.clone().addScaledVector(mB, xRB_top).setY(yTopB);
 
   grp.add(buildQuadMesh([aTL, aTR, bTR, bTL], mat, `${name}_Top`));
   grp.add(buildQuadMesh([aTR, aBR, bBR, bTR], mat, `${name}_R`));
@@ -2148,11 +2152,15 @@ function buildFortressWallRun(pA, mA, pB, mB, wallH, opts = {}) {
   // 2. Main Continuous Trapezoidal Battered Concrete Curtain Core (1.16m half-width at base -> 0.76m thin neck at top!)
   buildMiteredLayer(grp, pA, mA, pB, mB, 1.16, 0.76, 1.16, 0.76, 0.36, hA - 0.66, 0.36, hB - 0.66, MATS_CITADEL.recess, "WallCore");
 
-  // 3. Dramatic Cantilevered Dark Shadow Soffit + Overhanging Parapet Cornice + Tapered Top Parapet
+  // 3. Dramatic Cantilevered Dark Shadow Soffit + Cornice + Open Top Rampart Walkway & Twin Parapets!
   if (!isSloped) {
     buildMiteredLayer(grp, pA, mA, pB, mB, 0.76, 1.36, 0.76, 1.36, hA - 0.66, hA - 0.40, hB - 0.66, hB - 0.40, MATS_CITADEL.dark, "WallSoffit");
     buildMiteredLayer(grp, pA, mA, pB, mB, 1.36, 1.30, 1.36, 1.30, hA - 0.40, hA - 0.14, hB - 0.40, hB - 0.14, MATS_CITADEL.wall, "WallCornice");
-    buildMiteredLayer(grp, pA, mA, pB, mB, 1.24, 1.12, 1.24, 1.12, hA - 0.14, hA + 0.18, hB - 0.14, hB + 0.18, MATS_CITADEL.trim, "WallParapet");
+    // Open grated walkway deck along the top of the wall
+    buildMiteredLayer(grp, pA, mA, pB, mB, 1.00, 1.00, 1.00, 1.00, hA - 0.14, hA - 0.06, hB - 0.14, hB - 0.06, MATS.grate, "WallWalkDeck");
+    // Left & Right protective trapezoidal parapet walls flanking the walkway
+    buildMiteredStrip(grp, pA, mA, pB, mB, -1.30, -0.96, -1.20, -0.98, -1.30, -0.96, -1.20, -0.98, hA - 0.14, hA + 0.56, hB - 0.14, hB + 0.56, MATS_CITADEL.trim, "WallParapet_L");
+    buildMiteredStrip(grp, pA, mA, pB, mB, 0.96, 1.30, 0.98, 1.20, 0.96, 1.30, 0.98, 1.20, hA - 0.14, hA + 0.56, hB - 0.14, hB + 0.56, MATS_CITADEL.trim, "WallParapet_R");
   } else {
     buildMiteredLayer(grp, pA, mA, pB, mB, 0.78, 1.06, 0.78, 1.06, hA - 0.60, hA - 0.34, hB - 0.60, hB - 0.34, MATS_CITADEL.dark, "WingSoffit");
     buildMiteredLayer(grp, pA, mA, pB, mB, 1.06, 0.96, 1.06, 0.96, hA - 0.34, hA, hB - 0.34, hB, MATS_CITADEL.trim, "WingCap");
@@ -2225,7 +2233,7 @@ function addWallBayDetails(grp, pos, yaw, bayLen, wallH, isSloped = false, showD
 }
 
 /**
- * Clean Trapezoidal Buttress Pier (wide base, thinner top).
+ * Clean Trapezoidal Buttress Pier (wide base, thinner top) — leaves the top walkway open!
  */
 function addWallButtressPier(grp, pos, yaw, wallH, isSloped = false) {
   const pier = new THREE.Group();
@@ -2233,20 +2241,23 @@ function addWallButtressPier(grp, pos, yaw, wallH, isSloped = false) {
   pier.rotation.y = yaw;
   grp.add(pier);
 
-  const pierH = isSloped ? wallH + 0.08 : wallH + 0.32;
+  const pierH = isSloped ? wallH + 0.08 : wallH - 0.14;
   // 1. Wide Flared Base Plinth Foot
   const plinthFoot = buildTaperedTrapezoidBox(3.76, 1.46, 3.58, 1.34, 0.40, MATS_CITADEL.dark, "PierPlinth");
   pier.add(plinthFoot);
 
-  // 2. Main Clean Trapezoidal Buttress Column (3.52m wide at base -> 1.88m thin waist at top)
+  // 2. Main Clean Trapezoidal Buttress Column (3.52m wide at base -> 1.88m thin waist below cornice)
   const shaft = buildTaperedTrapezoidBox(3.52, 1.30, 1.88, 0.78, pierH - 0.40, MATS_CITADEL.wall, "PierTrap");
   shaft.position.y = 0.40;
   pier.add(shaft);
 
   if (!isSloped) {
-    const pierCap = buildTaperedTrapezoidBox(2.44, 1.04, 2.66, 1.14, 0.28, MATS_CITADEL.trim, "PierCap");
-    pierCap.position.y = pierH;
-    pier.add(pierCap);
+    // Twin flanking parapet pier posts straddling the open walkway at ±1.14m
+    for (const s of [-1, 1]) {
+      const sideCap = buildTaperedTrapezoidBox(0.46, 1.04, 0.38, 0.94, 0.82, MATS_CITADEL.trim, "PierCap");
+      sideCap.position.set(s * 1.14, pierH, 0);
+      pier.add(sideCap);
+    }
   }
 }
 
@@ -3044,98 +3055,9 @@ function buildFortressWallNetwork(pathPts, closed) {
     }
   }
 
-  // Build Mitered Brutalist Fortress Wall Runs (cleanly clipped outside gatehouse portal!)
+  // Identify watchtower / corner anchor nodes BEFORE spacing bays so each wall span between towers/gatehouse has uniform pillar-to-pillar bays!
   const gateClearR = cfg.gateStyle === "sloped_wing" ? 13.8 : cfg.gateStyle === "none" ? 0 : 4.95;
-  const exposedRuns = [];
-  for (let ei = 0; ei < edges.length; ei++) {
-    const e = edges[ei];
-    const pA = nodes[e.a].pos;
-    const pB = nodes[e.b].pos;
-    const dir = new THREE.Vector3().subVectors(pB, pA).normalize();
-    const rOrtho = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
-    const mA = nodeInc[e.a].length >= 3 ? rOrtho : nodeMiter[e.a];
-    const mB = nodeInc[e.b].length >= 3 ? rOrtho : nodeMiter[e.b];
-
-    if (gatePos && gateClearR > 0) {
-      const dA = pA.distanceTo(gatePos);
-      const dB = pB.distanceTo(gatePos);
-      if (dA < gateClearR && dB < gateClearR) continue;
-      if (ei === gateEdgeIdx && e.len > gateClearR * 2 + 0.5) {
-        const leftStop = gatePos.clone().addScaledVector(dir, -gateClearR);
-        const rightStart = gatePos.clone().addScaledVector(dir, gateClearR);
-        fortGroup.add(buildFortressWallRun(pA, mA, leftStop, rOrtho, cfg.citadelH, { skipDetails: true }));
-        fortGroup.add(buildFortressWallRun(rightStart, rOrtho, pB, mB, cfg.citadelH, { skipDetails: true }));
-        exposedRuns.push({ a: pA, b: leftStop }, { a: rightStart, b: pB });
-        continue;
-      }
-      // Clip straddling spline segments cleanly at gateClearR
-      if (dA < gateClearR && dB >= gateClearR) {
-        const tClip = Math.min(0.95, (gateClearR - dA) / Math.max(0.1, dB - dA));
-        const pClip = new THREE.Vector3().lerpVectors(pA, pB, tClip);
-        fortGroup.add(buildFortressWallRun(pClip, rOrtho, pB, mB, cfg.citadelH, { skipDetails: true }));
-        exposedRuns.push({ a: pClip, b: pB });
-        continue;
-      }
-      if (dB < gateClearR && dA >= gateClearR) {
-        const tClip = Math.max(0.05, 1 - (gateClearR - dB) / Math.max(0.1, dA - dB));
-        const pClip = new THREE.Vector3().lerpVectors(pA, pB, tClip);
-        fortGroup.add(buildFortressWallRun(pA, mA, pClip, rOrtho, cfg.citadelH, { skipDetails: true }));
-        exposedRuns.push({ a: pA, b: pClip });
-        continue;
-      }
-    }
-    fortGroup.add(buildFortressWallRun(pA, mA, pB, mB, cfg.citadelH, { skipDetails: true }));
-    exposedRuns.push({ a: pA, b: pB });
-  }
-
-  // Place uniform brutalist buttress piers + recessed bay doors + 4-dot gun ports by arc-length!
-  const baySpacing = 4.4;
-  let arcAccum = 0;
-  let nextPierAt = baySpacing;
-  const detailGroup = new THREE.Group();
-  detailGroup.name = "Fortress_Curtain_Details";
-  fortGroup.add(detailGroup);
-
-  for (let ri = 0; ri < exposedRuns.length; ri++) {
-    const run = exposedRuns[ri];
-    const segVec = new THREE.Vector3().subVectors(run.b, run.a);
-    const segLen = segVec.length();
-    if (segLen < 0.25) continue;
-    const dir = segVec.clone().divideScalar(segLen);
-    const yaw = Math.atan2(dir.x, dir.z);
-
-    // Reset spacing if jumping across gatehouse gap
-    if (ri > 0 && exposedRuns[ri - 1].b.distanceTo(run.a) > 0.5) {
-      arcAccum = 0;
-      nextPierAt = baySpacing;
-    }
-
-    // Place bay detail sized strictly inside its segment so curved splines never overlap!
-    const midRun = new THREE.Vector3().lerpVectors(run.a, run.b, 0.5);
-    if (segLen >= 2.2) {
-      const subBays = Math.max(1, Math.round(segLen / baySpacing));
-      for (let b = 0; b < subBays; b++) {
-        const bt = (b + 0.5) / subBays;
-        const bPos = new THREE.Vector3().lerpVectors(run.a, run.b, bt);
-        addWallBayDetails(detailGroup, bPos, yaw, segLen / subBays, cfg.citadelH, false, b === Math.floor(subBays * 0.5));
-      }
-    } else if (segLen >= 1.15) {
-      addWallBayDetails(detailGroup, midRun, yaw, segLen * 0.96, cfg.citadelH, false, false);
-    }
-
-    while (arcAccum + segLen >= nextPierAt) {
-      const tLocal = (nextPierAt - arcAccum) / segLen;
-      const pPier = new THREE.Vector3().lerpVectors(run.a, run.b, tLocal);
-      const nearEnd = exposedRuns.some((er) => er.a.distanceTo(pPier) < 1.3 || er.b.distanceTo(pPier) < 1.3);
-      if (!nearEnd || segLen > 3.5) {
-        addWallButtressPier(detailGroup, pPier, yaw, cfg.citadelH, false);
-      }
-      nextPierAt += baySpacing;
-    }
-    arcAccum += segLen;
-  }
-
-  // Place Broad Stepped Bastion Watchtowers at endpoints, crossroads, and sharp corners
+  const towerNodeSet = new Set();
   const nodeSummaries = [];
   for (let ni = 0; ni < nodes.length; ni++) {
     const nd = nodes[ni];
@@ -3160,10 +3082,112 @@ function buildFortressWallNetwork(pathPts, closed) {
 
     const nearGate = gatePos && nd.pos.distanceTo(gatePos) < gateClearR + 1.2;
     if (!nearGate && (type === "endpoint" || type === "cross" || (cfg.pathMode === "polyline" && nd.isControl && angleDeg >= 16) || angleDeg >= 26)) {
+      towerNodeSet.add(ni);
       fortGroup.add(buildFortressWatchtower(nd.pos, dir, cfg.citadelH, type === "cross" ? 1.26 : 1.18, 1.0));
     }
 
     nodeSummaries.push({ node: nd, type, deg: inc.length, angleDeg });
+  }
+
+  // Build Mitered Brutalist Fortress Wall Runs (cleanly clipped outside gatehouse portal!)
+  const exposedRuns = [];
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    const pA = nodes[e.a].pos;
+    const pB = nodes[e.b].pos;
+    const dir = new THREE.Vector3().subVectors(pB, pA).normalize();
+    const rOrtho = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    const mA = nodeInc[e.a].length >= 3 ? rOrtho : nodeMiter[e.a];
+    const mB = nodeInc[e.b].length >= 3 ? rOrtho : nodeMiter[e.b];
+
+    if (gatePos && gateClearR > 0) {
+      const dA = pA.distanceTo(gatePos);
+      const dB = pB.distanceTo(gatePos);
+      if (dA < gateClearR && dB < gateClearR) continue;
+      if (ei === gateEdgeIdx && e.len > gateClearR * 2 + 0.5) {
+        const leftStop = gatePos.clone().addScaledVector(dir, -gateClearR);
+        const rightStart = gatePos.clone().addScaledVector(dir, gateClearR);
+        fortGroup.add(buildFortressWallRun(pA, mA, leftStop, rOrtho, cfg.citadelH, { skipDetails: true }));
+        fortGroup.add(buildFortressWallRun(rightStart, rOrtho, pB, mB, cfg.citadelH, { skipDetails: true }));
+        exposedRuns.push({ a: pA, b: leftStop, nodeA: e.a, nodeB: -1 }, { a: rightStart, b: pB, nodeA: -1, nodeB: e.b });
+        continue;
+      }
+      if (dA < gateClearR && dB >= gateClearR) {
+        const tClip = Math.min(0.95, (gateClearR - dA) / Math.max(0.1, dB - dA));
+        const pClip = new THREE.Vector3().lerpVectors(pA, pB, tClip);
+        fortGroup.add(buildFortressWallRun(pClip, rOrtho, pB, mB, cfg.citadelH, { skipDetails: true }));
+        exposedRuns.push({ a: pClip, b: pB, nodeA: -1, nodeB: e.b });
+        continue;
+      }
+      if (dB < gateClearR && dA >= gateClearR) {
+        const tClip = Math.max(0.05, 1 - (gateClearR - dB) / Math.max(0.1, dA - dB));
+        const pClip = new THREE.Vector3().lerpVectors(pA, pB, tClip);
+        fortGroup.add(buildFortressWallRun(pA, mA, pClip, rOrtho, cfg.citadelH, { skipDetails: true }));
+        exposedRuns.push({ a: pA, b: pClip, nodeA: e.a, nodeB: -1 });
+        continue;
+      }
+    }
+    fortGroup.add(buildFortressWallRun(pA, mA, pB, mB, cfg.citadelH, { skipDetails: true }));
+    exposedRuns.push({ a: pA, b: pB, nodeA: e.a, nodeB: e.b });
+  }
+
+  // Group exposedRuns into independent spans between towers/gatehouse, then divide EACH span cleanly between its pillars!
+  const spans = [];
+  let curSpan = [];
+  for (let ri = 0; ri < exposedRuns.length; ri++) {
+    const run = exposedRuns[ri];
+    const segLen = run.a.distanceTo(run.b);
+    if (segLen < 0.20) continue;
+    const prev = curSpan.length > 0 ? curSpan[curSpan.length - 1] : null;
+    const contiguous = prev && prev.b.distanceTo(run.a) < 0.35 && !towerNodeSet.has(run.nodeA);
+    if (!contiguous && curSpan.length > 0) {
+      spans.push(curSpan);
+      curSpan = [];
+    }
+    curSpan.push({ ...run, len: segLen });
+  }
+  if (curSpan.length > 0) spans.push(curSpan);
+
+  function sampleSpanAt(span, targetDist) {
+    let acc = 0;
+    for (let si = 0; si < span.length; si++) {
+      const seg = span[si];
+      if (acc + seg.len >= targetDist - 1e-4 || si === span.length - 1) {
+        const t = THREE.MathUtils.clamp((targetDist - acc) / Math.max(1e-4, seg.len), 0, 1);
+        const pos = new THREE.Vector3().lerpVectors(seg.a, seg.b, t);
+        const dir = new THREE.Vector3().subVectors(seg.b, seg.a).normalize();
+        return { pos, yaw: Math.atan2(dir.x, dir.z), segLen: seg.len };
+      }
+      acc += seg.len;
+    }
+    return null;
+  }
+
+  const baySpacing = 4.6;
+  const detailGroup = new THREE.Group();
+  detailGroup.name = "Fortress_Curtain_Details";
+  fortGroup.add(detailGroup);
+
+  for (const span of spans) {
+    const totalLen = span.reduce((s, r) => s + r.len, 0);
+    if (totalLen < 1.2) continue;
+    const bays = Math.max(1, Math.round(totalLen / baySpacing));
+    const step = totalLen / bays;
+
+    // 1. Place buttress pillars strictly at interior divisions between span endpoints (1 .. bays-1)
+    for (let i = 1; i < bays; i++) {
+      const smp = sampleSpanAt(span, i * step);
+      if (smp) addWallButtressPier(detailGroup, smp.pos, smp.yaw, cfg.citadelH, false);
+    }
+
+    // 2. Place bay details strictly centered BETWEEN each pair of adjacent pillars ((i + 0.5) * step)
+    for (let i = 0; i < bays; i++) {
+      const smp = sampleSpanAt(span, (i + 0.5) * step);
+      if (smp) {
+        const maxWidth = cfg.pathMode === "spline" ? Math.min(step, smp.segLen * 1.15) : step;
+        addWallBayDetails(detailGroup, smp.pos, smp.yaw, maxWidth, cfg.citadelH, false, true);
+      }
+    }
   }
 
   return { nodeSummaries, edgeCount: edges.length };
