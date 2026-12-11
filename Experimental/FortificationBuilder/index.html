@@ -1,0 +1,1674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Imperial Trench &amp; Bastion Fortification Builder</title>
+<style>
+  :root {
+    --bg: #121417;
+    --panel: rgba(22, 24, 29, 0.92);
+    --card: rgba(31, 34, 41, 0.86);
+    --border: rgba(255, 255, 255, 0.10);
+    --text: #eef1f5;
+    --dim: #9aa3b2;
+    --accent: #d99b43;
+    --accent-bg: rgba(217, 155, 67, 0.20);
+    --ok: #5cd48f;
+    --warn: #f0b44c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    user-select: none;
+  }
+  #viewport { position: fixed; inset: 0; width: 100vw; height: 100vh; cursor: grab; }
+  #viewport.mode-add { cursor: crosshair; }
+  #viewport.mode-drag { cursor: grabbing; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  .panel {
+    position: fixed; z-index: 20;
+    background: var(--panel);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  }
+
+  #topBar {
+    top: 12px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
+    padding: 6px 10px; border-radius: 999px;
+    max-width: calc(100vw - 640px);
+  }
+  .pill {
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--dim);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 11.5px; font-weight: 600;
+    cursor: pointer; transition: all 0.14s ease; white-space: nowrap;
+  }
+  .pill:hover { color: var(--text); background: rgba(255, 255, 255, 0.10); }
+  .pill.active { color: #fff6e6; background: var(--accent-bg); border-color: var(--accent); }
+
+  #leftOutliner {
+    top: 12px; left: 12px; width: 288px; max-height: calc(100vh - 24px);
+    overflow-y: auto; padding: 14px;
+  }
+  #rightInspector {
+    top: 12px; right: 12px; width: 300px; max-height: calc(100vh - 24px);
+    overflow-y: auto; padding: 14px;
+  }
+  .h1 { font-size: 14px; font-weight: 700; color: #f6f8fb; margin-bottom: 3px; }
+  .sub { font-size: 11px; color: var(--dim); line-height: 1.38; margin-bottom: 10px; }
+  .sec {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    color: #c5cdd8; margin: 11px 0 6px; padding-top: 9px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .card {
+    background: var(--card); border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 8px; padding: 8px 10px; margin-bottom: 8px;
+  }
+
+  .btn-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .btn-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+  button.btn {
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text); border-radius: 7px; padding: 6px 8px;
+    font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.14s ease;
+  }
+  button.btn:hover { background: rgba(255, 255, 255, 0.12); }
+  button.btn.active { background: var(--accent-bg); border-color: var(--accent); color: #fff6e6; }
+  button.btn.primary { background: rgba(217, 155, 67, 0.25); border-color: rgba(217, 155, 67, 0.65); }
+  button.btn.danger { background: rgba(210, 68, 68, 0.18); border-color: rgba(210, 68, 68, 0.45); color: #ffbdbd; }
+
+  .slider-row {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: var(--dim); margin-top: 4px;
+  }
+  .slider-row b { color: var(--text); font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); margin: 2px 0 6px; height: 4px; cursor: pointer; }
+
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; color: var(--text); padding: 4px 0; cursor: pointer;
+  }
+  .toggle-row input { accent-color: var(--accent); cursor: pointer; width: 14px; height: 14px; }
+
+  select {
+    width: 100%; background: #181a20; color: var(--text);
+    border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px;
+    padding: 5px 8px; font-size: 11.5px; margin-top: 4px;
+  }
+
+  .vertex-list { display: flex; flex-direction: column; gap: 4px; max-height: 225px; overflow-y: auto; }
+  .v-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 5px 8px; border-radius: 7px; font-size: 11px;
+    background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.06);
+    cursor: pointer;
+  }
+  .v-row:hover { background: rgba(255, 255, 255, 0.08); }
+  .v-row.selected { background: var(--accent-bg); border-color: var(--accent); }
+  .v-tag {
+    font-size: 9.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.09); color: #dce3ed;
+  }
+  .v-tag.turret { background: rgba(217, 155, 67, 0.25); color: #ffd48a; }
+  .v-tag.cap { background: rgba(110, 175, 235, 0.20); color: #a8d8ff; }
+
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; font-size: 11px; color: var(--dim); }
+  .stat-grid b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+  #hintBar {
+    bottom: 12px; left: 50%; transform: translateX(-50%);
+    padding: 6px 14px; border-radius: 999px; font-size: 11px; color: var(--dim); white-space: nowrap;
+  }
+
+  @media (max-width: 1120px) {
+    #topBar { top: auto; bottom: 44px; max-width: calc(100vw - 24px); border-radius: 12px; }
+    #leftOutliner, #rightInspector { width: 256px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.min.js",
+    "three/addons/": "./vendor/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="viewport"></div>
+
+<div class="panel" id="topBar">
+  <button class="pill active" data-preset="reference">Reference Zig-Zag</button>
+  <button class="pill" data-preset="chevron">Salient Chevron</button>
+  <button class="pill" data-preset="bastionBox">Bastion Perimeter</button>
+  <button class="pill" data-preset="sCurve">S-Curve Redoubt</button>
+  <button class="pill" data-preset="star">Star Fort Line</button>
+</div>
+
+<div class="panel" id="leftOutliner">
+  <div class="h1">Imperial Trench Fortification</div>
+  <div class="sub">Procedural sloped-glacis defence line with mitered corner bastions, gun bays &amp; sandbag pit.</div>
+
+  <div class="sec">Polyline Editing Mode</div>
+  <div class="btn-grid-2" id="editModes">
+    <button class="btn active" data-mode="select">Drag Vertices</button>
+    <button class="btn" data-mode="add">+ Add Vertex</button>
+    <button class="btn" id="toggleClosedBtn">Open Line</button>
+    <button class="btn danger" id="deleteVertexBtn">Delete Selected</button>
+  </div>
+
+  <div class="sec">Polyline Vertices &amp; Corner Meshes</div>
+  <div class="vertex-list" id="vertexList"></div>
+
+  <div class="sec">Selected Vertex Inspector</div>
+  <div class="card" id="vertexInspector">
+    <div style="font-size:11px;color:var(--dim);" id="vertexInfo">Click a vertex handle or list item to inspect corner mesh placement.</div>
+    <label style="display:block;font-size:11px;color:var(--dim);margin-top:6px;">
+      Corner Mesh Override:
+      <select id="cornerModeSelect">
+        <option value="auto">Auto (Bastion + Flak on Sharp Prow)</option>
+        <option value="flak">Force Twin-Autocannon Gun Bay</option>
+        <option value="bastion">Force Armored Prow Bastion (No Gun)</option>
+        <option value="miter">Simple Beveled Miter</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="sec">Fortification Stats</div>
+  <div class="stat-grid" id="statsGrid"></div>
+</div>
+
+<div class="panel" id="rightInspector">
+  <div class="h1">Architecture &amp; Surface</div>
+  <div class="sub">Adjust dimensions, detail assemblies, and diorama ground style.</div>
+
+  <div class="sec">Trench Dimensions</div>
+  <div class="slider-row"><span>Wall Height</span><b id="valHeight">1.52 m</b></div>
+  <input type="range" id="rngHeight" min="1.10" max="2.20" step="0.04" value="1.52" />
+
+  <div class="slider-row"><span>Trench Floor Half-Width</span><b id="valWidth">0.96 m</b></div>
+  <input type="range" id="rngWidth" min="0.72" max="1.45" step="0.02" value="0.96" />
+
+  <div class="slider-row"><span>Glacis Apron Slope Width</span><b id="valGlacis">1.10 m</b></div>
+  <input type="range" id="rngGlacis" min="0.65" max="1.65" step="0.05" value="1.10" />
+
+  <div class="slider-row"><span>Bay Module Length</span><b id="valBay">1.85 m</b></div>
+  <input type="range" id="rngBay" min="1.25" max="2.60" step="0.05" value="1.85" />
+
+  <div class="sec">Fortification Assemblies</div>
+  <label class="toggle-row"><span>Triangular Buttress Fins</span><input type="checkbox" id="chkButtress" checked /></label>
+  <label class="toggle-row"><span>Overhead Trench Cross-Struts</span><input type="checkbox" id="chkStruts" checked /></label>
+  <label class="toggle-row"><span>Coiled Concertina Razor-Wire</span><input type="checkbox" id="chkWire" checked /></label>
+  <label class="toggle-row"><span>Embossed Winged-Eagle Reliefs</span><input type="checkbox" id="chkEagles" checked /></label>
+  <label class="toggle-row"><span>Corner Twin-Autocannon Turrets</span><input type="checkbox" id="chkTurrets" checked /></label>
+  <label class="toggle-row"><span>Sandbagged Gun-Pit Bastion</span><input type="checkbox" id="chkGunPit" checked /></label>
+  <label class="toggle-row"><span>Show Corner Debug Vectors</span><input type="checkbox" id="chkDebug" /></label>
+
+  <div class="sec">Diorama Board &amp; Export</div>
+  <div class="btn-grid-2">
+    <button class="btn active" id="envTableBtn">Studio Tabletop</button>
+    <button class="btn" id="envMudBtn">Mud Battlefield</button>
+    <button class="btn" id="resetCamBtn">Reset Camera</button>
+    <button class="btn primary" id="exportGlbBtn">Export .GLB</button>
+  </div>
+</div>
+
+<div class="panel" id="hintBar">
+  Drag handles to reshape polyline · Click ground in "+ Add Vertex" mode · Right-drag or Orbit to inspect corners · R Reset View
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/OrbitControls.js";
+import { GLTFExporter } from "three/addons/GLTFExporter.js";
+
+// ============================================================================
+// 1. PROCEDURAL PBR TEXTURES (Drybrushed Primer Grey, Grates, Burlap, Mud)
+// ============================================================================
+function makeArmorTextures() {
+  const size = 512;
+  const col = document.createElement("canvas");
+  const rough = document.createElement("canvas");
+  const bump = document.createElement("canvas");
+  col.width = rough.width = bump.width = size;
+  col.height = rough.height = bump.height = size;
+  const cCtx = col.getContext("2d");
+  const rCtx = rough.getContext("2d");
+  const bCtx = bump.getContext("2d");
+
+  cCtx.fillStyle = "#7a828a";
+  cCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = "#c8c8c8";
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = "#808080";
+  bCtx.fillRect(0, 0, size, size);
+
+  let s = 1337;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+
+  // Subtle weathered resin/concrete/steel mottling & edge drybrush grain
+  for (let i = 0; i < 4800; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const r = 1 + rnd() * 4.5;
+    const v = 104 + Math.floor(rnd() * 52);
+    cCtx.fillStyle = `rgba(${v},${v + 3},${v + 6},0.16)`;
+    cCtx.beginPath(); cCtx.arc(x, y, r, 0, Math.PI * 2); cCtx.fill();
+
+    const rv = 155 + Math.floor(rnd() * 70);
+    rCtx.fillStyle = `rgba(${rv},${rv},${rv},0.20)`;
+    rCtx.fillRect(x, y, r, r);
+
+    const bv = 112 + Math.floor(rnd() * 34);
+    bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.22)`;
+    bCtx.fillRect(x, y, r, r);
+  }
+
+  // Faint panel streaks & drybrushed edge flecks
+  for (let i = 0; i < 240; i++) {
+    const x = rnd() * size, y = rnd() * size, w = 8 + rnd() * 28;
+    cCtx.fillStyle = rnd() > 0.5 ? "rgba(176,184,192,0.12)" : "rgba(62,68,75,0.14)";
+    cCtx.fillRect(x, y, w, 1.4);
+  }
+
+  const map = new THREE.CanvasTexture(col);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.repeat.set(2, 2);
+
+  const roughnessMap = new THREE.CanvasTexture(rough);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(2, 2);
+
+  const bumpMap = new THREE.CanvasTexture(bump);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(2, 2);
+
+  return { map, roughnessMap, bumpMap };
+}
+
+function makeGrateTexture() {
+  const size = 256;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#525860";
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = "#2c3035";
+  for (let y = 8; y < size; y += 20) {
+    for (let x = 8; x < size; x += 24) {
+      ctx.fillRect(x, y, 16, 10);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.repeat.set(3, 3);
+  return tex;
+}
+
+function makeBurlapTexture() {
+  const size = 256;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#8a7a62";
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = "rgba(55,46,35,0.22)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < size; i += 4) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, size); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(size, i); ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.repeat.set(2, 2);
+  return tex;
+}
+
+const armorTex = makeArmorTextures();
+const grateTex = makeGrateTexture();
+const burlapTex = makeBurlapTexture();
+
+const MATS = {
+  armor: new THREE.MeshStandardMaterial({
+    color: 0x8d959e,
+    map: armorTex.map,
+    roughnessMap: armorTex.roughnessMap,
+    bumpMap: armorTex.bumpMap,
+    bumpScale: 0.015,
+    roughness: 0.78,
+    metalness: 0.16
+  }),
+  armorTrim: new THREE.MeshStandardMaterial({
+    color: 0x9fa8b2,
+    map: armorTex.map,
+    roughness: 0.68,
+    metalness: 0.24
+  }),
+  armorDark: new THREE.MeshStandardMaterial({
+    color: 0x5c636b,
+    map: armorTex.map,
+    roughness: 0.80,
+    metalness: 0.25
+  }),
+  grate: new THREE.MeshStandardMaterial({
+    color: 0x676f78,
+    map: grateTex,
+    bumpMap: grateTex,
+    bumpScale: 0.03,
+    roughness: 0.72,
+    metalness: 0.42
+  }),
+  gunmetal: new THREE.MeshStandardMaterial({
+    color: 0x454c54,
+    roughness: 0.44,
+    metalness: 0.76
+  }),
+  wire: new THREE.MeshStandardMaterial({
+    color: 0xc2cbd4,
+    roughness: 0.30,
+    metalness: 0.86
+  }),
+  sandbag: new THREE.MeshStandardMaterial({
+    color: 0x9b896e,
+    map: burlapTex,
+    bumpMap: burlapTex,
+    bumpScale: 0.025,
+    roughness: 0.92,
+    metalness: 0.03
+  }),
+  timber: new THREE.MeshStandardMaterial({
+    color: 0x614933,
+    roughness: 0.90,
+    metalness: 0.04
+  }),
+  mudBase: new THREE.MeshStandardMaterial({
+    color: 0x4b4c47,
+    bumpMap: armorTex.bumpMap,
+    bumpScale: 0.04,
+    roughness: 0.94,
+    metalness: 0.05
+  }),
+  grassRim: new THREE.MeshStandardMaterial({
+    color: 0x4f5f2b,
+    roughness: 0.95,
+    metalness: 0.02
+  })
+};
+
+// ============================================================================
+// 2. GEOMETRY HELPERS (Custom Quads, Extruded Bevels, Aquila Relief, Turret)
+// ============================================================================
+function buildQuadMesh(pts, mat, name = "QuadPart") {
+  // pts: [a, b, c, d] counter-clockwise from outside
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array([
+    pts[0].x, pts[0].y, pts[0].z,
+    pts[1].x, pts[1].y, pts[1].z,
+    pts[2].x, pts[2].y, pts[2].z,
+    pts[0].x, pts[0].y, pts[0].z,
+    pts[2].x, pts[2].y, pts[2].z,
+    pts[3].x, pts[3].y, pts[3].z
+  ]);
+  const uv = new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]);
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat);
+  m.name = name;
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+function buildPolygonSlab(polyXZ, yBottom, yTop, mat, name = "Slab") {
+  if (polyXZ.length < 3) return null;
+  const shape = new THREE.Shape();
+  shape.moveTo(polyXZ[0].x, -polyXZ[0].z);
+  for (let i = 1; i < polyXZ.length; i++) {
+    shape.lineTo(polyXZ[i].x, -polyXZ[i].z);
+  }
+  shape.closePath();
+  const h = Math.max(0.02, yTop - yBottom);
+  const g = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
+  g.rotateX(-Math.PI * 0.5);
+  g.translate(0, yBottom, 0);
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat);
+  m.name = name;
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+/**
+ * Embossed Imperial Winged Aquila Relief Plate (matches the winged eagle emblems on the sloped corner decks!)
+ */
+function createAquilaRelief(scale = 0.55) {
+  const grp = new THREE.Group();
+  grp.name = "Imperial_Aquila_Relief";
+
+  // Left & Right swept feathered wings
+  for (const side of [-1, 1]) {
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(side * 0.08, 0.02);
+    wingShape.lineTo(side * 0.95, 0.34);
+    wingShape.lineTo(side * 0.86, 0.16);
+    wingShape.lineTo(side * 0.72, 0.12);
+    wingShape.lineTo(side * 0.78, -0.02);
+    wingShape.lineTo(side * 0.58, -0.04);
+    wingShape.lineTo(side * 0.62, -0.16);
+    wingShape.lineTo(side * 0.38, -0.15);
+    wingShape.lineTo(side * 0.12, -0.22);
+    wingShape.closePath();
+
+    const wg = new THREE.ExtrudeGeometry(wingShape, {
+      depth: 0.045,
+      bevelEnabled: true,
+      bevelThickness: 0.015,
+      bevelSize: 0.012,
+      bevelSegments: 1
+    });
+    wg.rotateX(-Math.PI * 0.5);
+    const wm = new THREE.Mesh(wg, MATS.armorTrim);
+    wm.castShadow = wm.receiveShadow = true;
+    grp.add(wm);
+
+    // Eagle head silhouette
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.055, 0.13), MATS.armorTrim);
+    head.position.set(side * 0.08, 0.03, -0.14);
+    head.rotation.y = side * 0.35;
+    grp.add(head);
+  }
+  // Central chest shield + tail feathers
+  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.06, 0.06, 6), MATS.armorTrim);
+  chest.position.set(0, 0.03, 0.04);
+  grp.add(chest);
+
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.045, 0.22), MATS.armorTrim);
+  tail.position.set(0, 0.025, 0.22);
+  grp.add(tail);
+
+  grp.scale.setScalar(scale);
+  return grp;
+}
+
+/**
+ * Twin-Barrel Heavy Flak / Stubber Turret Emplacement (placed inside outer firing bays!)
+ */
+function createTwinAutocannonEmplacement() {
+  const grp = new THREE.Group();
+  grp.name = "Twin_Autocannon_Emplacement";
+
+  // Pintle Pedestal + Rotating Traverse Cradle
+  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.10, 8), MATS.armorDark);
+  basePlate.position.y = 0.05;
+  basePlate.castShadow = basePlate.receiveShadow = true;
+  grp.add(basePlate);
+
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.88, 10), MATS.gunmetal);
+  post.position.y = 0.50;
+  post.castShadow = true;
+  grp.add(post);
+
+  const cradle = new THREE.Group();
+  cradle.position.set(0, 0.98, 0);
+  cradle.rotation.x = -0.06;
+  grp.add(cradle);
+
+  // Breech Receiver Block
+  const breech = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.30, 0.68), MATS.armorDark);
+  breech.castShadow = true;
+  cradle.add(breech);
+
+  // Angled Armored Gun Shield
+  const shieldL = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.56, 0.07), MATS.armor);
+  shieldL.position.set(-0.24, 0.08, 0.24);
+  shieldL.rotation.y = 0.18;
+  shieldL.rotation.x = -0.14;
+  shieldL.castShadow = true;
+  cradle.add(shieldL);
+
+  const shieldR = shieldL.clone();
+  shieldR.position.x = 0.24;
+  shieldR.rotation.y = -0.18;
+  cradle.add(shieldR);
+
+  // Twin Ammo Hoppers on sides
+  for (const s of [-1, 1]) {
+    const drum = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.30), MATS.armorTrim);
+    drum.position.set(s * 0.34, -0.04, -0.04);
+    drum.castShadow = true;
+    cradle.add(drum);
+
+    // Perforated Cooling Jacket + Long Heavy Barrel + Flash Suppressor
+    const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.058, 0.72, 10), MATS.gunmetal);
+    jacket.rotation.x = Math.PI * 0.5;
+    jacket.position.set(s * 0.11, 0.02, 0.64);
+    jacket.castShadow = true;
+    cradle.add(jacket);
+
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.92, 10), MATS.gunmetal);
+    barrel.rotation.x = Math.PI * 0.5;
+    barrel.position.set(s * 0.11, 0.02, 1.38);
+    barrel.castShadow = true;
+    cradle.add(barrel);
+
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.034, 0.14, 8), MATS.armorDark);
+    muzzle.rotation.x = Math.PI * 0.5;
+    muzzle.position.set(s * 0.11, 0.02, 1.84);
+    cradle.add(muzzle);
+  }
+
+  // Rear Spade Grips
+  for (const s of [-1, 1]) {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.24, 8), MATS.gunmetal);
+    grip.position.set(s * 0.14, 0.06, -0.44);
+    cradle.add(grip);
+  }
+
+  return grp;
+}
+
+/**
+ * Coiled Concertina Razor-Wire Helix along a straight run of length L
+ */
+function createRazorWireCoil(length, radius = 0.28) {
+  const turns = Math.max(4, Math.round(length * 2.4));
+  const segs = turns * 12;
+  const pts = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const ang = t * turns * Math.PI * 2;
+    const z = (t - 0.5) * length;
+    const x = Math.cos(ang) * radius + z * 0.01;
+    const y = Math.sin(ang) * radius + radius;
+    pts.push(new THREE.Vector3(x, y, z));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const geo = new THREE.TubeGeometry(curve, segs, 0.014, 5, false);
+  const mesh = new THREE.Mesh(geo, MATS.wire);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+// ============================================================================
+// 3. STRAIGHT MODULAR TRENCH WALL BAY GENERATOR
+// ============================================================================
+function buildStraightTrenchRun(start, end, cfg) {
+  const grp = new THREE.Group();
+  grp.name = "Straight_Trench_Run";
+
+  const delta = new THREE.Vector3().subVectors(end, start);
+  const len = delta.length();
+  if (len < 0.08) return grp;
+
+  const dir = delta.clone().divideScalar(len);
+  const right = new THREE.Vector3(-dir.z, 0, dir.x); // +X in local segment space
+  const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+
+  const local = new THREE.Group();
+  local.position.copy(mid);
+  local.rotation.y = Math.atan2(dir.x, dir.z);
+  grp.add(local);
+
+  const { wFloor, wRim, wOuterTop, wSkirt, wallH, floorH, bayLen, showButtress, showStruts, showWire } = cfg;
+  const bays = Math.max(1, Math.round(len / bayLen));
+  const stepZ = len / bays;
+
+  // Base Recessed Trench Floor Bed
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(wFloor * 2 + 0.16, floorH, len), MATS.armorDark);
+  bed.position.set(0, floorH * 0.5, 0);
+  bed.receiveShadow = true;
+  local.add(bed);
+
+  // Continuous Left & Right Wall Core + Firing Step + Top Parapet Rim + Outer Sloped Glacis
+  for (const s of [-1, 1]) {
+    // Firing Step along interior base
+    const fireStep = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, len), MATS.armorDark);
+    fireStep.position.set(s * (wFloor - 0.14), floorH + 0.18, 0);
+    fireStep.castShadow = fireStep.receiveShadow = true;
+    local.add(fireStep);
+
+    // Interior wall vertical backing
+    const innerBack = new THREE.Mesh(new THREE.BoxGeometry(0.14, wallH - floorH, len), MATS.armorDark);
+    innerBack.position.set(s * (wRim - 0.05), floorH + (wallH - floorH) * 0.5, 0);
+    innerBack.castShadow = innerBack.receiveShadow = true;
+    local.add(innerBack);
+
+    // Parapet Top Flat Deck Rim
+    const topW = wOuterTop - (wRim - 0.12);
+    const topDeck = new THREE.Mesh(new THREE.BoxGeometry(topW, 0.14, len), MATS.armor);
+    topDeck.position.set(s * ((wRim - 0.12) + topW * 0.5), wallH - 0.07, 0);
+    topDeck.castShadow = topDeck.receiveShadow = true;
+    local.add(topDeck);
+
+    // Outer Sloped Armored Glacis Apron (quad along full run, exact seam match to corners!)
+    const p0 = new THREE.Vector3(s * wOuterTop, wallH, -len * 0.5);
+    const p1 = new THREE.Vector3(s * wOuterTop, wallH, len * 0.5);
+    const p2 = new THREE.Vector3(s * wSkirt, 0, len * 0.5);
+    const p3 = new THREE.Vector3(s * wSkirt, 0, -len * 0.5);
+    const pts = s > 0 ? [p0, p1, p2, p3] : [p0, p3, p2, p1];
+    local.add(buildQuadMesh(pts, MATS.armor, `Glacis_${s > 0 ? "R" : "L"}`));
+
+    // Horizontal beveled armor strip along parapet top outer edge
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, len), MATS.armorTrim);
+    lip.position.set(s * wOuterTop, wallH - 0.03, 0);
+    local.add(lip);
+  }
+
+  // Modular Bay Details: Duckboard Grate Panels, Interior Pilaster Ribs, Triangular Buttress Fins, Cross-Struts
+  const grateW = wFloor * 2 - 0.64;
+  for (let b = 0; b < bays; b++) {
+    const zc = -len * 0.5 + (b + 0.5) * stepZ;
+
+    // Raised Framed Duckboard Steel Grate Plate
+    if (grateW > 0.35 && stepZ > 0.35) {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(grateW, 0.07, stepZ * 0.84), MATS.armor);
+      frame.position.set(0, floorH + 0.035, zc);
+      frame.receiveShadow = true;
+      local.add(frame);
+
+      const grate = new THREE.Mesh(new THREE.BoxGeometry(grateW - 0.14, 0.04, stepZ * 0.70), MATS.grate);
+      grate.position.set(0, floorH + 0.07, zc);
+      grate.receiveShadow = true;
+      local.add(grate);
+    }
+
+    // Recessed Interior Bulkhead Panel Frames
+    for (const s of [-1, 1]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.06, wallH - 0.64, stepZ * 0.72), MATS.armor);
+      panel.position.set(s * (wRim - 0.13), 0.48 + (wallH - 0.64) * 0.5, zc);
+      panel.castShadow = panel.receiveShadow = true;
+      local.add(panel);
+    }
+  }
+
+  // Bay Divider Pilasters + Signature Triangular Glacis Buttress Wedge Fins
+  for (let b = 0; b <= bays; b++) {
+    const zb = -len * 0.5 + b * stepZ;
+    const isEdge = b === 0 || b === bays;
+    for (const s of [-1, 1]) {
+      // Interior Vertical I-Beam Pilaster Rib
+      if (!isEdge || bays === 1) {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH - floorH, 0.14), MATS.armorTrim);
+        pil.position.set(s * (wRim - 0.16), floorH + (wallH - floorH) * 0.5, zb);
+        pil.castShadow = pil.receiveShadow = true;
+        local.add(pil);
+      }
+
+      // Triangular Buttress Fin projecting from sloped exterior glacis!
+      if (showButtress && (!isEdge || b === 0 && bays > 1)) {
+        const finShape = new THREE.Shape();
+        finShape.moveTo(0, 0);
+        finShape.lineTo(wSkirt - wOuterTop + 0.24, 0);
+        finShape.lineTo(0.28, wallH - 0.06);
+        finShape.lineTo(0, wallH - 0.06);
+        finShape.closePath();
+
+        const fg = new THREE.ExtrudeGeometry(finShape, {
+          depth: 0.16,
+          bevelEnabled: true,
+          bevelThickness: 0.02,
+          bevelSize: 0.02,
+          bevelSegments: 1
+        });
+        fg.translate(0, 0, -0.08);
+        if (s < 0) fg.scale(-1, 1, 1);
+        const fin = new THREE.Mesh(fg, MATS.armorTrim);
+        fin.position.set(s * wOuterTop, 0, zb);
+        fin.castShadow = fin.receiveShadow = true;
+        local.add(fin);
+      }
+    }
+
+    // Overhead Transverse Steel Trench Cross-Brace Gantry Strut (every 2nd bay divider)
+    if (showStruts && b > 0 && b < bays && b % 2 === 0) {
+      const span = wRim * 2 + 0.12;
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(span, 0.11, 0.13), MATS.armorTrim);
+      strut.position.set(0, wallH - 0.10, zb);
+      strut.castShadow = true;
+      local.add(strut);
+
+      for (const s of [-1, 1]) {
+        const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.16), MATS.armorDark);
+        gusset.position.set(s * (wRim - 0.12), wallH - 0.18, zb);
+        local.add(gusset);
+      }
+    }
+  }
+
+  // Concertina Razor-Wire Coil along the +R outer front glacis
+  if (showWire && len > 1.8) {
+    const wire = createRazorWireCoil(len * 0.82, 0.27);
+    wire.position.set(wSkirt + 0.38, 0.02, 0);
+    local.add(wire);
+  }
+
+  return grp;
+}
+
+// ============================================================================
+// 4. EXACT MITERED CORNER BASTION & FIRING-BAY MESH GENERATOR
+// ============================================================================
+function buildCornerBastion(vertexPos, anchorIn, anchorOut, dIn, dOut, cornerMode, cfg, debugGroup) {
+  const grp = new THREE.Group();
+  grp.name = "Corner_Bastion_Junction";
+
+  const { wFloor, wRim, wOuterTop, wSkirt, wallH, floorH, showEagles, showTurrets } = cfg;
+
+  // Right-hand perpendiculars in XZ: r = d x Y = (-d.z, 0, d.x)
+  const rIn = new THREE.Vector3(-dIn.z, 0, dIn.x).normalize();
+  const rOut = new THREE.Vector3(-dOut.z, 0, dOut.x).normalize();
+
+  // Signed turn: crossY = dIn.z * dOut.x - dIn.x * dOut.z
+  // crossY < 0 => RIGHT turn (outside is LEFT = -1, inside is RIGHT = +1)
+  // crossY > 0 => LEFT turn (outside is RIGHT = +1, inside is LEFT = -1)
+  const crossY = dIn.z * dOut.x - dIn.x * dOut.z;
+  const outSign = crossY < 0 ? -1 : 1;
+  const inSign = -outSign;
+
+  const dot = THREE.MathUtils.clamp(dIn.dot(dOut), -0.97, 0.999);
+  const halfTurn = 0.5 * Math.acos(dot); // 0 .. ~83 deg
+  const cosHalf = Math.max(0.16, Math.cos(halfTurn));
+
+  // Inside & Outside bisector unit vectors
+  const bIn = new THREE.Vector3().addVectors(rIn, rOut).multiplyScalar(inSign);
+  if (bIn.lengthSq() < 1e-6) bIn.copy(rIn).multiplyScalar(inSign);
+  else bIn.normalize();
+  const bOut = bIn.clone().negate();
+
+  // Helper to get exact point on incoming or outgoing seam at signed lateral offset w
+  const ptIn = (w, y = 0) => anchorIn.clone().addScaledVector(rIn, w).setY(y);
+  const ptOut = (w, y = 0) => anchorOut.clone().addScaledVector(rOut, w).setY(y);
+
+  // Inside miter point at offset w (exact intersection of inner offset rails, safe on clamped short segments)
+  const insideMiter = (w, y = 0) => {
+    const reach = Math.min(w / cosHalf, w * 3.4);
+    const cand = vertexPos.clone().addScaledVector(bIn, reach).setY(y);
+    const pA = ptIn(inSign * w, y);
+    const pB = ptOut(inSign * w, y);
+    // If segment setback was clamped shorter than w * tan(halfTurn), fallback to midpoint bevel
+    if (cand.clone().sub(pA).dot(dIn) < -0.05) {
+      return new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5).setY(y);
+    }
+    return cand;
+  };
+
+  // Chamfered Outer Prow Shoulder Points (creating the exact 3-facet bunker prow from the photo!)
+  const prowBayExpand = cornerMode === "miter" ? 0.0 : 0.72;
+  const armTanIn = dIn.clone().normalize();
+  const armTanOut = dOut.clone().normalize();
+
+  // Two shoulder tangent vectors around the convex prow arc
+  const shDir1 = new THREE.Vector3().addVectors(rIn.clone().multiplyScalar(outSign), bOut).normalize();
+  const shDir2 = new THREE.Vector3().addVectors(rOut.clone().multiplyScalar(outSign), bOut).normalize();
+
+  const prowCenter = vertexPos.clone().addScaledVector(bOut, prowBayExpand);
+  const sh1Base = prowCenter.clone().addScaledVector(armTanIn, -0.58);
+  const sh2Base = prowCenter.clone().addScaledVector(armTanOut, 0.58);
+
+  const outerPt1 = (w, y = 0) => sh1Base.clone().addScaledVector(shDir1, w).setY(y);
+  const outerPt2 = (w, y = 0) => sh2Base.clone().addScaledVector(shDir2, w).setY(y);
+
+  // 1. Exact Recessed Trench Floor Slab (polygon connecting InSeam -> InsideMiter -> OutSeam -> OuterProw)
+  const floorPoly = [
+    ptIn(inSign * wFloor),
+    insideMiter(wFloor),
+    ptOut(inSign * wFloor),
+    ptOut(outSign * wFloor),
+    outerPt2(wFloor),
+    outerPt1(wFloor),
+    ptIn(outSign * wFloor)
+  ];
+  const floorSlab = buildPolygonSlab(floorPoly, 0, floorH, MATS.armorDark, "Corner_Floor_Bed");
+  if (floorSlab) grp.add(floorSlab);
+
+  // Raised Steel Grate Deck Inset inside Corner Bay (matching trapezoidal/pentagonal deck in photo!)
+  const deckInset = [
+    ptIn(inSign * (wFloor - 0.34)),
+    insideMiter(wFloor - 0.34),
+    ptOut(inSign * (wFloor - 0.34)),
+    ptOut(outSign * (wFloor - 0.28)),
+    outerPt2(wFloor - 0.28),
+    outerPt1(wFloor - 0.28),
+    ptIn(outSign * (wFloor - 0.28))
+  ];
+  const grateDeck = buildPolygonSlab(deckInset, floorH, floorH + 0.075, MATS.grate, "Corner_Grate_Deck");
+  if (grateDeck) grp.add(grateDeck);
+
+  // 2. Inside Elbow Wall Loop (3 points: InSeam -> InsideMiter -> OutSeam)
+  const inLoop = [
+    { base: ptIn(inSign * wRim), top: ptIn(inSign * wOuterTop), skirt: ptIn(inSign * wSkirt) },
+    { base: insideMiter(wRim), top: insideMiter(wOuterTop), skirt: insideMiter(wSkirt) },
+    { base: ptOut(inSign * wRim), top: ptOut(inSign * wOuterTop), skirt: ptOut(inSign * wSkirt) }
+  ];
+
+  // Outside Convex Prow Wall Loop (4 points: InSeam -> Shoulder1 -> Shoulder2 -> OutSeam)
+  const outLoop = [
+    { base: ptIn(outSign * wRim), top: ptIn(outSign * wOuterTop), skirt: ptIn(outSign * wSkirt) },
+    { base: outerPt1(wRim), top: outerPt1(wOuterTop + 0.22), skirt: outerPt1(wSkirt + 0.12) },
+    { base: outerPt2(wRim), top: outerPt2(wOuterTop + 0.22), skirt: outerPt2(wSkirt + 0.12) },
+    { base: ptOut(outSign * wRim), top: ptOut(outSign * wOuterTop), skirt: ptOut(outSign * wSkirt) }
+  ];
+
+  function buildWallChain(loop, isInsideSide) {
+    // Winding verified so InnerWall faces trench interior, TopDeck faces +Y, and Glacis faces outward/+Y
+    const flip = (isInsideSide ? inSign : outSign) < 0;
+    for (let i = 0; i < loop.length - 1; i++) {
+      const A = loop[i], B = loop[i + 1];
+
+      // Inner vertical trench wall face
+      const vA0 = A.base.clone().setY(floorH), vB0 = B.base.clone().setY(floorH);
+      const vB1 = B.base.clone().setY(wallH), vA1 = A.base.clone().setY(wallH);
+      grp.add(buildQuadMesh(flip ? [vA0, vB0, vB1, vA1] : [vA0, vA1, vB1, vB0], MATS.armorDark, "Corner_InnerWall"));
+
+      // Top parapet deck plate
+      const tA0 = A.base.clone().setY(wallH), tB0 = B.base.clone().setY(wallH);
+      const tB1 = B.top.clone().setY(wallH), tA1 = A.top.clone().setY(wallH);
+      grp.add(buildQuadMesh(flip ? [tA0, tB0, tB1, tA1] : [tA0, tA1, tB1, tB0], MATS.armor, "Corner_TopDeck"));
+
+      // Outer sloped armored glacis face
+      const gA0 = A.top.clone().setY(wallH), gB0 = B.top.clone().setY(wallH);
+      const gB1 = B.skirt.clone().setY(0), gA1 = A.skirt.clone().setY(0);
+      grp.add(buildQuadMesh(flip ? [gA0, gB0, gB1, gA1] : [gA0, gA1, gB1, gB0], MATS.armor, "Corner_Glacis"));
+
+      // Beveled parapet lip ridge along outer top edge
+      const edgeMid = new THREE.Vector3().addVectors(A.top, B.top).multiplyScalar(0.5).setY(wallH - 0.02);
+      const edgeLen = A.top.distanceTo(B.top);
+      if (edgeLen > 0.12) {
+        const edgeDir = new THREE.Vector3().subVectors(B.top, A.top).normalize();
+        const lip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, edgeLen), MATS.armorTrim);
+        lip.position.copy(edgeMid);
+        lip.rotation.y = Math.atan2(edgeDir.x, edgeDir.z);
+        lip.castShadow = true;
+        grp.add(lip);
+      }
+    }
+
+    // Pilaster ribs at the miter joints
+    for (let i = 0; i < loop.length; i++) {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH - floorH, 0.18), MATS.armorTrim);
+      pil.position.copy(loop[i].base).setY(floorH + (wallH - floorH) * 0.5);
+      pil.rotation.y = Math.atan2(bOut.x, bOut.z);
+      pil.castShadow = true;
+      grp.add(pil);
+    }
+  }
+
+  buildWallChain(inLoop, true);
+  buildWallChain(outLoop, false);
+
+  // 3. Embossed Imperial Winged-Eagle Reliefs on the two Flared Wing Glacis Shoulders!
+  if (showEagles && cornerMode !== "miter") {
+    for (const segIdx of [0, 2]) {
+      const A = outLoop[segIdx], B = outLoop[segIdx + 1];
+      const topMid = new THREE.Vector3().addVectors(A.top, B.top).multiplyScalar(0.5).setY(wallH);
+      const skirtMid = new THREE.Vector3().addVectors(A.skirt, B.skirt).multiplyScalar(0.5).setY(0);
+      const plateCenter = new THREE.Vector3().lerpVectors(topMid, skirtMid, 0.44);
+      const slopeVec = new THREE.Vector3().subVectors(skirtMid, topMid);
+      const horizLen = Math.hypot(slopeVec.x, slopeVec.z);
+      const slopePitch = Math.atan2(-slopeVec.y, horizLen);
+      const yaw = Math.atan2(slopeVec.x, slopeVec.z);
+
+      const eagle = createAquilaRelief(0.56);
+      eagle.position.copy(plateCenter).addScaledVector(slopeVec.clone().normalize(), 0.01);
+      eagle.position.y += 0.03;
+      eagle.rotation.order = "YXZ";
+      eagle.rotation.y = yaw;
+      eagle.rotation.x = slopePitch;
+      grp.add(eagle);
+    }
+  }
+
+  // 4. Corner Twin-Autocannon Flak Emplacement inside outward firing bay!
+  const hasTurret = showTurrets && (
+    cornerMode === "flak" ||
+    (cornerMode === "auto" && halfTurn >= 0.30) // >= ~34 deg turn gets a gun bay!
+  );
+  if (hasTurret) {
+    const turret = createTwinAutocannonEmplacement();
+    const gunPos = vertexPos.clone().addScaledVector(bOut, prowBayExpand * 0.55 + 0.10);
+    turret.position.set(gunPos.x, floorH + 0.075, gunPos.z);
+    turret.rotation.y = Math.atan2(bOut.x, bOut.z);
+    grp.add(turret);
+  }
+
+  // Optional debug vectors (outside geometry)
+  if (debugGroup) {
+    const arrow = new THREE.ArrowHelper(bOut, vertexPos.clone().setY(wallH + 0.35), 2.2, 0xffaa33, 0.45, 0.25);
+    debugGroup.add(arrow);
+  }
+
+  return grp;
+}
+
+// ============================================================================
+// 5. ARMORED END-CAPS & CIRCULAR SANDBAGGED GUN-PIT BASTION (LEFT OF PHOTO)
+// ============================================================================
+function buildTrenchEndCap(pt, dirOutward, cfg) {
+  const grp = new THREE.Group();
+  grp.name = "Trench_EndCap";
+  grp.position.copy(pt);
+  grp.rotation.y = Math.atan2(dirOutward.x, dirOutward.z);
+
+  const { wRim, wOuterTop, wSkirt, wallH, floorH } = cfg;
+
+  // Bulkhead wall closing the trench end
+  const bulk = new THREE.Mesh(new THREE.BoxGeometry(wOuterTop * 2, wallH, 0.32), MATS.armorDark);
+  bulk.position.set(0, wallH * 0.5, 0.16);
+  bulk.castShadow = bulk.receiveShadow = true;
+  grp.add(bulk);
+
+  // Armored blast door + handwheel inside cap
+  const door = new THREE.Mesh(new THREE.BoxGeometry(wRim * 1.1, wallH - floorH - 0.18, 0.12), MATS.armorTrim);
+  door.position.set(0, floorH + (wallH - floorH) * 0.45, 0.02);
+  grp.add(door);
+
+  // Sloped rear glacis skirt
+  const p0 = new THREE.Vector3(-wOuterTop, wallH, 0.32);
+  const p1 = new THREE.Vector3(wOuterTop, wallH, 0.32);
+  const p2 = new THREE.Vector3(wSkirt, 0, 1.35);
+  const p3 = new THREE.Vector3(-wSkirt, 0, 1.35);
+  grp.add(buildQuadMesh([p0, p3, p2, p1], MATS.armor, "EndCap_Glacis"));
+
+  return grp;
+}
+
+function buildSandbagGunPitBastion(centerPos) {
+  const grp = new THREE.Group();
+  grp.name = "Sandbagged_Gun_Pit_Bastion";
+  grp.position.copy(centerPos);
+
+  // Irregular mossy gravel base plate (matching left diorama island in photo)
+  const grassRim = new THREE.Mesh(new THREE.CylinderGeometry(4.35, 4.65, 0.16, 18), MATS.grassRim);
+  grassRim.position.y = 0.08;
+  grassRim.receiveShadow = true;
+  grp.add(grassRim);
+
+  const mudFloor = new THREE.Mesh(new THREE.CylinderGeometry(4.05, 4.25, 0.19, 18), MATS.mudBase);
+  mudFloor.position.y = 0.10;
+  mudFloor.receiveShadow = true;
+  grp.add(mudFloor);
+
+  // Perforated metal walkway plates inside pit
+  const plate1 = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.06, 1.4), MATS.grate);
+  plate1.position.set(0.85, 0.22, -0.35);
+  plate1.rotation.y = 0.24;
+  plate1.receiveShadow = true;
+  grp.add(plate1);
+
+  const plate2 = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.06, 1.3), MATS.grate);
+  plate2.position.set(-0.7, 0.22, 0.55);
+  plate2.rotation.y = -0.35;
+  plate2.receiveShadow = true;
+  grp.add(plate2);
+
+  // Inner armored concrete/steel casemate wall arc on upper-left sector
+  const wallArc = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 3.05, 1.48, 12, 1, false, Math.PI * 0.72, Math.PI * 0.72), MATS.armor);
+  wallArc.position.set(0, 0.84, 0);
+  wallArc.castShadow = wallArc.receiveShadow = true;
+  grp.add(wallArc);
+
+  // Layered Curved Sandbag Courses around the circular perimeter (3 courses high!)
+  let seed = 91;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+  for (let tier = 0; tier < 3; tier++) {
+    const count = 20 - tier * 2;
+    const rad = 3.25 - tier * 0.08;
+    const y = 0.34 + tier * 0.31;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + tier * 0.16;
+      // Leave narrow entry gap at bottom-left + timber lintel
+      if (a > 4.2 && a < 4.75 && tier > 0) continue;
+      const bag = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), MATS.sandbag);
+      bag.scale.set(1.38 + rnd() * 0.25, 0.54 + rnd() * 0.08, 0.85 + rnd() * 0.15);
+      bag.position.set(Math.cos(a) * rad, y, Math.sin(a) * rad);
+      bag.rotation.y = -a + Math.PI * 0.5 + (rnd() - 0.5) * 0.12;
+      bag.rotation.z = (rnd() - 0.5) * 0.08;
+      bag.castShadow = bag.receiveShadow = true;
+      grp.add(bag);
+    }
+  }
+
+  // Timber breastwork beam bridging sandbag gap
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.22, 0.24), MATS.timber);
+  beam.position.set(-0.65, 1.05, -2.95);
+  beam.rotation.y = 0.22;
+  beam.castShadow = true;
+  grp.add(beam);
+
+  // Armored Gun Casemate Shield + Twin Recoil Drums + Hatch Cupola (matching photo centerpiece!)
+  const casemate = new THREE.Group();
+  casemate.position.set(-0.35, 0.22, 0.25);
+  casemate.rotation.y = 0.45;
+  grp.add(casemate);
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.25, 1.95), MATS.armor);
+  hull.position.set(0, 0.65, 0);
+  hull.castShadow = hull.receiveShadow = true;
+  casemate.add(hull);
+
+  const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.24, 8), MATS.armorTrim);
+  cupola.position.set(-0.32, 1.38, -0.35);
+  casemate.add(cupola);
+
+  // Twin cylindrical recoil/feed drums mounted in the gun cradle
+  for (let d = 0; d < 3; d++) {
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.44, 14), MATS.armorDark);
+    drum.rotation.z = Math.PI * 0.5;
+    drum.position.set(0.55, 0.45 + d * 0.34, 0.22 - d * 0.08);
+    drum.castShadow = true;
+    casemate.add(drum);
+  }
+
+  // Spare spoked steel wheel leaning against outer sandbags (exact photo detail!)
+  const wheel = new THREE.Group();
+  wheel.position.set(-1.35, 0.62, -2.85);
+  wheel.rotation.x = 0.32;
+  wheel.rotation.y = 0.35;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.06, 8, 18), MATS.gunmetal);
+  wheel.add(rim);
+  for (let sp = 0; sp < 6; sp++) {
+    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.88, 6), MATS.gunmetal);
+    spoke.rotation.z = (sp / 6) * Math.PI;
+    wheel.add(spoke);
+  }
+  grp.add(wheel);
+
+  return grp;
+}
+
+// ============================================================================
+// 6. SCENE SETUP, LIGHTING, IBL, POLYLINE SOLVER & INTERACTION
+// ============================================================================
+const viewport = document.getElementById("viewport");
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+viewport.appendChild(renderer.domElement);
+
+function buildStudioEnv(gl) {
+  const s = new THREE.Scene();
+  s.background = new THREE.Color(0x4a5058);
+  const addP = (col, int, p, sc) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(int) }));
+    m.position.set(...p); m.scale.set(...sc); s.add(m);
+  };
+  addP(0xfff6e8, 3.8, [0, 14, 6], [22, 0.5, 22]);
+  addP(0xdde8f8, 2.2, [-16, 7, 8], [0.5, 12, 16]);
+  addP(0xffe8cc, 2.0, [16, 7, -8], [0.5, 12, 16]);
+  const pm = new THREE.PMREMGenerator(gl);
+  const rt = pm.fromScene(s, 0.05);
+  pm.dispose();
+  return rt.texture;
+}
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xd9d3bf); // Warm tabletop backdrop matching reference photo
+scene.environment = buildStudioEnv(renderer);
+scene.environmentIntensity = 0.72;
+
+const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.2, 400);
+camera.position.set(16, 22, 23);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.08;
+orbit.maxPolarAngle = Math.PI * 0.485;
+orbit.target.set(0, 0.8, 0);
+
+scene.add(new THREE.HemisphereLight(0xfff8ef, 0x7a7365, 1.35));
+const keyLight = new THREE.DirectionalLight(0xfff5e4, 2.4);
+keyLight.position.set(18, 28, 16);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.near = 2;
+keyLight.shadow.camera.far = 90;
+keyLight.shadow.camera.left = -28;
+keyLight.shadow.camera.right = 28;
+keyLight.shadow.camera.top = 28;
+keyLight.shadow.camera.bottom = -28;
+keyLight.shadow.bias = -0.0005;
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0xc4d8f2, 0.85);
+fillLight.position.set(-16, 14, -14);
+scene.add(fillLight);
+
+// Ground Board (Tabletop vs Battlefield Mud)
+const groundMat = new THREE.MeshStandardMaterial({ color: 0xe2dcc7, roughness: 0.86, metalness: 0.02 });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), groundMat);
+ground.rotation.x = -Math.PI * 0.5;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const gridHelper = new THREE.GridHelper(64, 32, 0x8e8878, 0xc9c2ae);
+gridHelper.position.y = 0.005;
+gridHelper.material.opacity = 0.35;
+gridHelper.material.transparent = true;
+scene.add(gridHelper);
+
+const fortGroup = new THREE.Group();
+fortGroup.name = "Fortification_Assembly";
+scene.add(fortGroup);
+
+const handlesGroup = new THREE.Group();
+scene.add(handlesGroup);
+
+const debugGroup = new THREE.Group();
+scene.add(debugGroup);
+
+// ============================================================================
+// 7. POLYLINE STATE, PRESETS & REBUILD PIPELINE
+// ============================================================================
+const PRESETS = {
+  // Matches the exact zig-zag shape in the user's reference photo!
+  reference: {
+    closed: false,
+    gunPit: [-6.8, -1.8],
+    pts: [
+      { x: -12.5, z: -10.5, mode: "auto" },
+      { x: -3.2, z: -9.8, mode: "auto" },
+      { x: 1.8, z: -1.6, mode: "flak" },
+      { x: -4.8, z: 10.6, mode: "auto" }
+    ]
+  },
+  chevron: {
+    closed: false,
+    gunPit: [0, 3.8],
+    pts: [
+      { x: -14, z: 6, mode: "auto" },
+      { x: -6.5, z: -1.5, mode: "auto" },
+      { x: 0, z: -9.5, mode: "flak" },
+      { x: 6.5, z: -1.5, mode: "auto" },
+      { x: 14, z: 6, mode: "auto" }
+    ]
+  },
+  bastionBox: {
+    closed: true,
+    gunPit: [0, 0],
+    pts: [
+      { x: -9, z: -8, mode: "flak" },
+      { x: 9, z: -8, mode: "flak" },
+      { x: 9, z: 8, mode: "flak" },
+      { x: -9, z: 8, mode: "flak" }
+    ]
+  },
+  sCurve: {
+    closed: false,
+    gunPit: [-7.5, 4.5],
+    pts: [
+      { x: -15, z: -6, mode: "auto" },
+      { x: -7, z: -9, mode: "auto" },
+      { x: -1, z: 0, mode: "flak" },
+      { x: 6, z: 8, mode: "auto" },
+      { x: 15, z: 5, mode: "auto" }
+    ]
+  },
+  star: {
+    closed: true,
+    gunPit: [0, 0],
+    pts: [
+      { x: 0, z: -12, mode: "flak" },
+      { x: 4.5, z: -4.5, mode: "bastion" },
+      { x: 12, z: 0, mode: "flak" },
+      { x: 4.5, z: 4.5, mode: "bastion" },
+      { x: 0, z: 12, mode: "flak" },
+      { x: -4.5, z: 4.5, mode: "bastion" },
+      { x: -12, z: 0, mode: "flak" },
+      { x: -4.5, z: -4.5, mode: "bastion" }
+    ]
+  }
+};
+
+let vertices = [];
+let isClosed = false;
+let gunPitPos = new THREE.Vector3(-6.8, 0, -1.8);
+let selectedIdx = 2;
+let editMode = "select"; // "select" | "add"
+
+const cfg = {
+  wallH: 1.52,
+  wFloor: 0.96,
+  wRim: 1.24,
+  wOuterTop: 1.56,
+  wSkirt: 2.66,
+  floorH: 0.10,
+  bayLen: 1.85,
+  showButtress: true,
+  showStruts: true,
+  showWire: true,
+  showEagles: true,
+  showTurrets: true,
+  showGunPit: true,
+  showDebug: false
+};
+
+function clearGroup(g) {
+  while (g.children.length > 0) {
+    const child = g.children.pop();
+    child.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+  }
+}
+
+function solveAndBuildFortification() {
+  clearGroup(fortGroup);
+  clearGroup(handlesGroup);
+  clearGroup(debugGroup);
+
+  const n = vertices.length;
+  if (n < 2) return;
+
+  const pts3 = vertices.map((v) => new THREE.Vector3(v.x, 0, v.z));
+  const segCount = isClosed ? n : n - 1;
+  const segDirs = [];
+  const segLens = [];
+  for (let i = 0; i < segCount; i++) {
+    const a = pts3[i];
+    const b = pts3[(i + 1) % n];
+    const d = new THREE.Vector3().subVectors(b, a);
+    const L = d.length();
+    segLens.push(L);
+    segDirs.push(L > 1e-4 ? d.divideScalar(L) : new THREE.Vector3(0, 0, 1));
+  }
+
+  // Compute exact setback distance at every vertex so straight walls & corner bastions NEVER overlap!
+  const setbacksIn = new Array(n).fill(0);
+  const setbacksOut = new Array(n).fill(0);
+  const cornerInfos = [];
+
+  for (let i = 0; i < n; i++) {
+    const hasIn = isClosed || i > 0;
+    const hasOut = isClosed || i < n - 1;
+    if (!hasIn || !hasOut) {
+      cornerInfos.push({ type: "endpoint", angleDeg: 0 });
+      continue;
+    }
+    const dIn = segDirs[(i - 1 + segCount) % segCount];
+    const dOut = segDirs[i % segCount];
+    const dot = THREE.MathUtils.clamp(dIn.dot(dOut), -0.97, 0.9999);
+    const turnRad = Math.acos(dot);
+    const halfTurn = turnRad * 0.5;
+    const angleDeg = Math.round(THREE.MathUtils.radToDeg(turnRad));
+
+    if (turnRad < 0.12) {
+      setbacksIn[i] = 0.04;
+      setbacksOut[i] = 0.04;
+      cornerInfos.push({ type: "straight", angleDeg });
+    } else {
+      const s = cfg.wSkirt * Math.tan(halfTurn) + 1.05;
+      setbacksIn[i] = s;
+      setbacksOut[i] = s;
+      cornerInfos.push({ type: "corner", angleDeg, dIn, dOut, halfTurn });
+    }
+  }
+
+  // Clamp setbacks so adjacent vertices never eat more than 92% of any segment
+  for (let i = 0; i < segCount; i++) {
+    const j = (i + 1) % n;
+    const L = segLens[i];
+    const sum = setbacksOut[i] + setbacksIn[j];
+    if (sum > L * 0.92 && sum > 1e-5) {
+      const scale = (L * 0.92) / sum;
+      setbacksOut[i] *= scale;
+      setbacksIn[j] *= scale;
+    }
+  }
+
+  // 1. Build Straight Modular Trench Segments between trimmed anchors!
+  for (let i = 0; i < segCount; i++) {
+    const j = (i + 1) % n;
+    if (segLens[i] < 0.25) continue;
+    const aTrim = pts3[i].clone().addScaledVector(segDirs[i], setbacksOut[i]);
+    const bTrim = pts3[j].clone().addScaledVector(segDirs[i], -setbacksIn[j]);
+    if (aTrim.distanceTo(bTrim) > 0.15) {
+      fortGroup.add(buildStraightTrenchRun(aTrim, bTrim, cfg));
+    }
+  }
+
+  // 2. Build Exact Corner Bastion Meshes & Armored End-Caps!
+  for (let i = 0; i < n; i++) {
+    const info = cornerInfos[i];
+    if (info.type === "endpoint") {
+      if (i === 0) {
+        fortGroup.add(buildTrenchEndCap(pts3[0], segDirs[0].clone().negate(), cfg));
+      } else {
+        fortGroup.add(buildTrenchEndCap(pts3[n - 1], segDirs[segCount - 1], cfg));
+      }
+    } else if (info.type === "corner") {
+      const dIn = info.dIn;
+      const dOut = info.dOut;
+      const aIn = pts3[i].clone().addScaledVector(dIn, -setbacksIn[i]);
+      const aOut = pts3[i].clone().addScaledVector(dOut, setbacksOut[i]);
+      fortGroup.add(
+        buildCornerBastion(
+          pts3[i], aIn, aOut, dIn, dOut,
+          vertices[i].mode, cfg,
+          cfg.showDebug ? debugGroup : null
+        )
+      );
+    }
+  }
+
+  // 3. Sandbagged Artillery/Gun-Pit Bastion (from reference photo left side!)
+  if (cfg.showGunPit) {
+    fortGroup.add(buildSandbagGunPitBastion(gunPitPos));
+  }
+
+  // 4. Interactive Vertex Handles (invisible in exported GLB because in separate handlesGroup!)
+  const handleGeo = new THREE.CylinderGeometry(0.36, 0.42, 0.28, 12);
+  for (let i = 0; i < n; i++) {
+    const isSel = i === selectedIdx;
+    const mat = new THREE.MeshBasicMaterial({ color: isSel ? 0xffb340 : 0x54c6ff });
+    const h = new THREE.Mesh(handleGeo, mat);
+    h.position.set(vertices[i].x, cfg.wallH + 0.45, vertices[i].z);
+    h.userData = { vertexIndex: i };
+    handlesGroup.add(h);
+  }
+  if (cfg.showGunPit) {
+    const gh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.50, 0.30, 12),
+      new THREE.MeshBasicMaterial({ color: 0x62e39a })
+    );
+    gh.position.set(gunPitPos.x, 1.85, gunPitPos.z);
+    gh.userData = { gunPitHandle: true };
+    handlesGroup.add(gh);
+  }
+
+  refreshOutlinerUI(cornerInfos);
+}
+
+function refreshOutlinerUI(cornerInfos) {
+  const list = document.getElementById("vertexList");
+  list.innerHTML = "";
+  let turretCount = 0;
+  let cornerCount = 0;
+
+  vertices.forEach((v, idx) => {
+    const info = cornerInfos[idx] || { type: "endpoint", angleDeg: 0 };
+    const isEndpoint = info.type === "endpoint";
+    const hasTurret = !isEndpoint && info.type === "corner" && cfg.showTurrets &&
+      (v.mode === "flak" || (v.mode === "auto" && info.angleDeg >= 34));
+    if (info.type === "corner") cornerCount++;
+    if (hasTurret) turretCount++;
+
+    const row = document.createElement("div");
+    row.className = "v-row" + (idx === selectedIdx ? " selected" : "");
+    const tagCls = isEndpoint ? "cap" : hasTurret ? "turret" : "";
+    const tagTxt = isEndpoint ? "ENDCAP" : hasTurret ? `${info.angleDeg}° FLAK` : `${info.angleDeg}° BASTION`;
+    row.innerHTML = `<span><b>V${idx + 1}</b> (${v.x.toFixed(1)}, ${v.z.toFixed(1)})</span><span class="v-tag ${tagCls}">${tagTxt}</span>`;
+    row.addEventListener("click", () => {
+      selectedIdx = idx;
+      solveAndBuildFortification();
+    });
+    list.appendChild(row);
+  });
+
+  const sel = vertices[selectedIdx];
+  const selInfo = cornerInfos[selectedIdx];
+  const infoEl = document.getElementById("vertexInfo");
+  const modeSel = document.getElementById("cornerModeSelect");
+  if (sel && selInfo) {
+    infoEl.textContent = selInfo.type === "endpoint"
+      ? `V${selectedIdx + 1} — Open Trench End-Cap`
+      : `V${selectedIdx + 1} — ${selInfo.angleDeg}° Corner Junction`;
+    modeSel.value = sel.mode;
+    modeSel.disabled = selInfo.type === "endpoint";
+  }
+
+  // Stats
+  let meshes = 0, tris = 0;
+  fortGroup.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    meshes++;
+    const g = o.geometry;
+    tris += g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+  });
+  let totalLen = 0;
+  for (let i = 0; i < (isClosed ? vertices.length : vertices.length - 1); i++) {
+    const a = vertices[i], b = vertices[(i + 1) % vertices.length];
+    totalLen += Math.hypot(b.x - a.x, b.z - a.z);
+  }
+  document.getElementById("statsGrid").innerHTML = `
+    <div>Trench Length: <b>${totalLen.toFixed(1)} m</b></div>
+    <div>Corners Placed: <b>${cornerCount}</b></div>
+    <div>Flak Turrets: <b>${turretCount}</b></div>
+    <div>Mesh Parts: <b>${meshes}</b></div>
+    <div>Triangles: <b>${Math.round(tris).toLocaleString()}</b></div>
+    <div>Topology: <b>${isClosed ? "Closed" : "Open"}</b></div>
+  `;
+}
+
+function loadPreset(name) {
+  const p = PRESETS[name] || PRESETS.reference;
+  vertices = p.pts.map((pt) => ({ ...pt }));
+  isClosed = !!p.closed;
+  gunPitPos.set(p.gunPit[0], 0, p.gunPit[1]);
+  selectedIdx = Math.min(2, vertices.length - 1);
+  document.getElementById("toggleClosedBtn").textContent = isClosed ? "Closed Loop" : "Open Line";
+  document.getElementById("toggleClosedBtn").classList.toggle("active", isClosed);
+  for (const b of document.querySelectorAll("#topBar .pill")) {
+    b.classList.toggle("active", b.dataset.preset === name);
+  }
+  solveAndBuildFortification();
+}
+
+// ============================================================================
+// 8. MOUSE DRAG / ADD VERTEX / UI BINDINGS
+// ============================================================================
+const raycaster = new THREE.Raycaster();
+const ptr = new THREE.Vector2();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+let dragging = null; // { type: "vertex", index } | { type: "gunpit" }
+
+function updatePtr(e) {
+  ptr.x = (e.clientX / window.innerWidth) * 2 - 1;
+  ptr.y = -(e.clientY / window.innerHeight) * 2 + 1;
+}
+
+renderer.domElement.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  updatePtr(e);
+  raycaster.setFromCamera(ptr, camera);
+
+  const hits = raycaster.intersectObjects(handlesGroup.children, false);
+  if (hits.length > 0) {
+    const ud = hits[0].object.userData;
+    orbit.enabled = false;
+    viewport.classList.add("mode-drag");
+    if (ud.gunPitHandle) {
+      dragging = { type: "gunpit" };
+    } else if (ud.vertexIndex !== undefined) {
+      selectedIdx = ud.vertexIndex;
+      dragging = { type: "vertex", index: ud.vertexIndex };
+      solveAndBuildFortification();
+    }
+    return;
+  }
+
+  if (editMode === "add") {
+    const hitPt = new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(groundPlane, hitPt)) {
+      vertices.push({
+        x: THREE.MathUtils.clamp(hitPt.x, -30, 30),
+        z: THREE.MathUtils.clamp(hitPt.z, -30, 30),
+        mode: "auto"
+      });
+      selectedIdx = vertices.length - 1;
+      solveAndBuildFortification();
+    }
+  }
+});
+
+window.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  updatePtr(e);
+  raycaster.setFromCamera(ptr, camera);
+  const hitPt = new THREE.Vector3();
+  if (raycaster.ray.intersectPlane(groundPlane, hitPt)) {
+    const x = THREE.MathUtils.clamp(hitPt.x, -30, 30);
+    const z = THREE.MathUtils.clamp(hitPt.z, -30, 30);
+    if (dragging.type === "vertex") {
+      vertices[dragging.index].x = x;
+      vertices[dragging.index].z = z;
+    } else if (dragging.type === "gunpit") {
+      gunPitPos.set(x, 0, z);
+    }
+    solveAndBuildFortification();
+  }
+});
+
+window.addEventListener("pointerup", () => {
+  if (dragging) {
+    dragging = null;
+    orbit.enabled = true;
+    viewport.classList.remove("mode-drag");
+  }
+});
+
+// UI Wiring
+document.getElementById("topBar").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-preset]");
+  if (b) loadPreset(b.dataset.preset);
+});
+
+document.getElementById("editModes").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-mode]");
+  if (!b) return;
+  editMode = b.dataset.mode;
+  for (const btn of document.querySelectorAll("#editModes button[data-mode]")) {
+    btn.classList.toggle("active", btn.dataset.mode === editMode);
+  }
+  viewport.classList.toggle("mode-add", editMode === "add");
+});
+
+document.getElementById("toggleClosedBtn").addEventListener("click", () => {
+  isClosed = !isClosed;
+  document.getElementById("toggleClosedBtn").textContent = isClosed ? "Closed Loop" : "Open Line";
+  document.getElementById("toggleClosedBtn").classList.toggle("active", isClosed);
+  solveAndBuildFortification();
+});
+
+document.getElementById("deleteVertexBtn").addEventListener("click", () => {
+  if (vertices.length <= 2) return;
+  vertices.splice(selectedIdx, 1);
+  selectedIdx = Math.max(0, Math.min(selectedIdx, vertices.length - 1));
+  solveAndBuildFortification();
+});
+
+document.getElementById("cornerModeSelect").addEventListener("change", (e) => {
+  if (vertices[selectedIdx]) {
+    vertices[selectedIdx].mode = e.target.value;
+    solveAndBuildFortification();
+  }
+});
+
+function bindSlider(id, valId, prop, onChangeExtra) {
+  const el = document.getElementById(id);
+  const vEl = document.getElementById(valId);
+  el.addEventListener("input", () => {
+    const val = Number(el.value);
+    vEl.textContent = `${val.toFixed(2)} m`;
+    cfg[prop] = val;
+    if (onChangeExtra) onChangeExtra(val);
+    solveAndBuildFortification();
+  });
+}
+bindSlider("rngHeight", "valHeight", "wallH");
+bindSlider("rngWidth", "valWidth", "wFloor", (w) => {
+  cfg.wRim = w + 0.28;
+  cfg.wOuterTop = w + 0.60;
+  cfg.wSkirt = cfg.wOuterTop + Number(document.getElementById("rngGlacis").value);
+});
+bindSlider("rngGlacis", "valGlacis", "_glacis", (g) => {
+  cfg.wSkirt = cfg.wOuterTop + g;
+});
+bindSlider("rngBay", "valBay", "bayLen");
+
+function bindCheck(id, prop) {
+  document.getElementById(id).addEventListener("change", (e) => {
+    cfg[prop] = e.target.checked;
+    solveAndBuildFortification();
+  });
+}
+bindCheck("chkButtress", "showButtress");
+bindCheck("chkStruts", "showStruts");
+bindCheck("chkWire", "showWire");
+bindCheck("chkEagles", "showEagles");
+bindCheck("chkTurrets", "showTurrets");
+bindCheck("chkGunPit", "showGunPit");
+bindCheck("chkDebug", "showDebug");
+
+document.getElementById("envTableBtn").addEventListener("click", () => {
+  scene.background.set(0xd9d3bf);
+  groundMat.color.set(0xe2dcc7);
+  document.getElementById("envTableBtn").classList.add("active");
+  document.getElementById("envMudBtn").classList.remove("active");
+});
+document.getElementById("envMudBtn").addEventListener("click", () => {
+  scene.background.set(0x3a4046);
+  groundMat.color.set(0x47453e);
+  document.getElementById("envMudBtn").classList.add("active");
+  document.getElementById("envTableBtn").classList.remove("active");
+});
+document.getElementById("resetCamBtn").addEventListener("click", () => {
+  camera.position.set(16, 22, 23);
+  orbit.target.set(0, 0.8, 0);
+  orbit.update();
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "r" || e.key === "R") {
+    document.getElementById("resetCamBtn").click();
+  }
+});
+
+document.getElementById("exportGlbBtn").addEventListener("click", () => {
+  const exporter = new GLTFExporter();
+  exporter.parse(fortGroup, (bin) => {
+    const blob = new Blob([bin], { type: "model/gltf-binary" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "imperial-trench-fortification.glb";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }, (err) => console.error(err), { binary: true });
+});
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Initialize with Reference Photo Layout!
+loadPreset("reference");
+
+function animate() {
+  requestAnimationFrame(animate);
+  orbit.update();
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
