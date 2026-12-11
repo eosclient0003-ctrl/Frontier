@@ -14,8 +14,6 @@
     --dim: #9aa3b2;
     --accent: #d99b43;
     --accent-bg: rgba(217, 155, 67, 0.20);
-    --ok: #5cd48f;
-    --warn: #f0b44c;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -58,7 +56,7 @@
   .pill.active { color: #fff6e6; background: var(--accent-bg); border-color: var(--accent); }
 
   #leftOutliner {
-    top: 12px; left: 12px; width: 288px; max-height: calc(100vh - 24px);
+    top: 12px; left: 12px; width: 292px; max-height: calc(100vh - 24px);
     overflow-y: auto; padding: 14px;
   }
   #rightInspector {
@@ -78,7 +76,6 @@
   }
 
   .btn-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .btn-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
   button.btn {
     border: 1px solid rgba(255, 255, 255, 0.13);
     background: rgba(255, 255, 255, 0.06);
@@ -124,6 +121,7 @@
   }
   .v-tag.turret { background: rgba(217, 155, 67, 0.25); color: #ffd48a; }
   .v-tag.cap { background: rgba(110, 175, 235, 0.20); color: #a8d8ff; }
+  .v-tag.cross { background: rgba(92, 212, 143, 0.22); color: #8af2b6; }
 
   .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; font-size: 11px; color: var(--dim); }
   .stat-grid b { color: var(--text); font-variant-numeric: tabular-nums; }
@@ -152,6 +150,7 @@
 
 <div class="panel" id="topBar">
   <button class="pill active" data-preset="reference">Reference Zig-Zag</button>
+  <button class="pill" data-preset="crossroads">Crossroads X</button>
   <button class="pill" data-preset="chevron">Salient Chevron</button>
   <button class="pill" data-preset="bastionBox">Bastion Perimeter</button>
   <button class="pill" data-preset="sCurve">S-Curve Redoubt</button>
@@ -160,7 +159,7 @@
 
 <div class="panel" id="leftOutliner">
   <div class="h1">Imperial Trench Fortification</div>
-  <div class="sub">Procedural sloped-glacis defence line with mitered corner bastions, gun bays &amp; sandbag pit.</div>
+  <div class="sub">Planar-intersecting sloped-glacis defence lines with mitered crossroads, corner gun bays &amp; sandbag pit.</div>
 
   <div class="sec">Polyline Editing Mode</div>
   <div class="btn-grid-2" id="editModes">
@@ -170,16 +169,16 @@
     <button class="btn danger" id="deleteVertexBtn">Delete Selected</button>
   </div>
 
-  <div class="sec">Polyline Vertices &amp; Corner Meshes</div>
+  <div class="sec">Polyline Nodes &amp; Junctions</div>
   <div class="vertex-list" id="vertexList"></div>
 
   <div class="sec">Selected Vertex Inspector</div>
   <div class="card" id="vertexInspector">
-    <div style="font-size:11px;color:var(--dim);" id="vertexInfo">Click a vertex handle or list item to inspect corner mesh placement.</div>
+    <div style="font-size:11px;color:var(--dim);" id="vertexInfo">Click a vertex handle or list item to inspect junction placement.</div>
     <label style="display:block;font-size:11px;color:var(--dim);margin-top:6px;">
       Corner Mesh Override:
       <select id="cornerModeSelect">
-        <option value="auto">Auto (Bastion + Flak on Sharp Prow)</option>
+        <option value="auto">Auto (Embrasure + Flak on Sharp Prow)</option>
         <option value="flak">Force Twin-Autocannon Gun Bay</option>
         <option value="bastion">Force Armored Prow Bastion (No Gun)</option>
         <option value="miter">Simple Beveled Miter</option>
@@ -215,7 +214,8 @@
   <label class="toggle-row"><span>Embossed Winged-Eagle Reliefs</span><input type="checkbox" id="chkEagles" checked /></label>
   <label class="toggle-row"><span>Corner Twin-Autocannon Turrets</span><input type="checkbox" id="chkTurrets" checked /></label>
   <label class="toggle-row"><span>Sandbagged Gun-Pit Bastion</span><input type="checkbox" id="chkGunPit" checked /></label>
-  <label class="toggle-row"><span>Show Corner Debug Vectors</span><input type="checkbox" id="chkDebug" /></label>
+  <label class="toggle-row"><span>Show Edit Handles</span><input type="checkbox" id="chkHandles" checked /></label>
+  <label class="toggle-row"><span>Show Junction Debug Vectors</span><input type="checkbox" id="chkDebug" /></label>
 
   <div class="sec">Diorama Board &amp; Export</div>
   <div class="btn-grid-2">
@@ -227,7 +227,7 @@
 </div>
 
 <div class="panel" id="hintBar">
-  Drag handles to reshape polyline · Click ground in "+ Add Vertex" mode · Right-drag or Orbit to inspect corners · R Reset View
+  Drag blue vertex pins to reshape or cross lines (auto-intersects!) · + Add Vertex · Right-drag Orbit · R Reset View
 </div>
 
 <script type="module">
@@ -236,7 +236,7 @@ import { OrbitControls } from "three/addons/OrbitControls.js";
 import { GLTFExporter } from "three/addons/GLTFExporter.js";
 
 // ============================================================================
-// 1. PROCEDURAL PBR TEXTURES (Drybrushed Primer Grey, Grates, Burlap, Mud)
+// 1. PROCEDURAL PBR TEXTURES
 // ============================================================================
 function makeArmorTextures() {
   const size = 512;
@@ -249,7 +249,7 @@ function makeArmorTextures() {
   const rCtx = rough.getContext("2d");
   const bCtx = bump.getContext("2d");
 
-  cCtx.fillStyle = "#7a828a";
+  cCtx.fillStyle = "#7c848c";
   cCtx.fillRect(0, 0, size, size);
   rCtx.fillStyle = "#c8c8c8";
   rCtx.fillRect(0, 0, size, size);
@@ -259,11 +259,8 @@ function makeArmorTextures() {
   let s = 1337;
   const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 
-  // Subtle weathered resin/concrete/steel mottling & edge drybrush grain
   for (let i = 0; i < 4800; i++) {
-    const x = rnd() * size;
-    const y = rnd() * size;
-    const r = 1 + rnd() * 4.5;
+    const x = rnd() * size, y = rnd() * size, r = 1 + rnd() * 4.5;
     const v = 104 + Math.floor(rnd() * 52);
     cCtx.fillStyle = `rgba(${v},${v + 3},${v + 6},0.16)`;
     cCtx.beginPath(); cCtx.arc(x, y, r, 0, Math.PI * 2); cCtx.fill();
@@ -276,11 +273,9 @@ function makeArmorTextures() {
     bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.22)`;
     bCtx.fillRect(x, y, r, r);
   }
-
-  // Faint panel streaks & drybrushed edge flecks
   for (let i = 0; i < 240; i++) {
     const x = rnd() * size, y = rnd() * size, w = 8 + rnd() * 28;
-    cCtx.fillStyle = rnd() > 0.5 ? "rgba(176,184,192,0.12)" : "rgba(62,68,75,0.14)";
+    cCtx.fillStyle = rnd() > 0.5 ? "rgba(182,190,198,0.13)" : "rgba(60,66,74,0.14)";
     cCtx.fillRect(x, y, w, 1.4);
   }
 
@@ -305,9 +300,9 @@ function makeGrateTexture() {
   const c = document.createElement("canvas");
   c.width = c.height = size;
   const ctx = c.getContext("2d");
-  ctx.fillStyle = "#525860";
+  ctx.fillStyle = "#565d65";
   ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = "#2c3035";
+  ctx.fillStyle = "#2b2f34";
   for (let y = 8; y < size; y += 20) {
     for (let x = 8; x < size; x += 24) {
       ctx.fillRect(x, y, 16, 10);
@@ -346,7 +341,7 @@ const burlapTex = makeBurlapTexture();
 
 const MATS = {
   armor: new THREE.MeshStandardMaterial({
-    color: 0x8d959e,
+    color: 0x8e96a0,
     map: armorTex.map,
     roughnessMap: armorTex.roughnessMap,
     bumpMap: armorTex.bumpMap,
@@ -355,10 +350,10 @@ const MATS = {
     metalness: 0.16
   }),
   armorTrim: new THREE.MeshStandardMaterial({
-    color: 0x9fa8b2,
+    color: 0xaab3bd,
     map: armorTex.map,
-    roughness: 0.68,
-    metalness: 0.24
+    roughness: 0.62,
+    metalness: 0.28
   }),
   armorDark: new THREE.MeshStandardMaterial({
     color: 0x5c636b,
@@ -412,10 +407,9 @@ const MATS = {
 };
 
 // ============================================================================
-// 2. GEOMETRY HELPERS (Custom Quads, Extruded Bevels, Aquila Relief, Turret)
+// 2. GEOMETRY HELPERS (Quads, Extrusions, Aquila Relief, Raised Turret)
 // ============================================================================
 function buildQuadMesh(pts, mat, name = "QuadPart") {
-  // pts: [a, b, c, d] counter-clockwise from outside
   const g = new THREE.BufferGeometry();
   const pos = new Float32Array([
     pts[0].x, pts[0].y, pts[0].z,
@@ -437,10 +431,20 @@ function buildQuadMesh(pts, mat, name = "QuadPart") {
 
 function buildPolygonSlab(polyXZ, yBottom, yTop, mat, name = "Slab") {
   if (polyXZ.length < 3) return null;
+  // Deduplicate nearly identical consecutive points to avoid degenerate Shape triangles
+  const clean = [];
+  for (const p of polyXZ) {
+    if (clean.length === 0 || clean[clean.length - 1].distanceTo(p) > 0.02) {
+      clean.push(p);
+    }
+  }
+  if (clean.length > 2 && clean[clean.length - 1].distanceTo(clean[0]) < 0.02) clean.pop();
+  if (clean.length < 3) return null;
+
   const shape = new THREE.Shape();
-  shape.moveTo(polyXZ[0].x, -polyXZ[0].z);
-  for (let i = 1; i < polyXZ.length; i++) {
-    shape.lineTo(polyXZ[i].x, -polyXZ[i].z);
+  shape.moveTo(clean[0].x, -clean[0].z);
+  for (let i = 1; i < clean.length; i++) {
+    shape.lineTo(clean[i].x, -clean[i].z);
   }
   shape.closePath();
   const h = Math.max(0.02, yTop - yBottom);
@@ -454,18 +458,14 @@ function buildPolygonSlab(polyXZ, yBottom, yTop, mat, name = "Slab") {
   return m;
 }
 
-/**
- * Embossed Imperial Winged Aquila Relief Plate (matches the winged eagle emblems on the sloped corner decks!)
- */
-function createAquilaRelief(scale = 0.55) {
+function createAquilaRelief(scale = 0.62) {
   const grp = new THREE.Group();
   grp.name = "Imperial_Aquila_Relief";
 
-  // Left & Right swept feathered wings
   for (const side of [-1, 1]) {
     const wingShape = new THREE.Shape();
     wingShape.moveTo(side * 0.08, 0.02);
-    wingShape.lineTo(side * 0.95, 0.34);
+    wingShape.lineTo(side * 0.96, 0.34);
     wingShape.lineTo(side * 0.86, 0.16);
     wingShape.lineTo(side * 0.72, 0.12);
     wingShape.lineTo(side * 0.78, -0.02);
@@ -476,7 +476,7 @@ function createAquilaRelief(scale = 0.55) {
     wingShape.closePath();
 
     const wg = new THREE.ExtrudeGeometry(wingShape, {
-      depth: 0.045,
+      depth: 0.055,
       bevelEnabled: true,
       bevelThickness: 0.015,
       bevelSize: 0.012,
@@ -487,19 +487,17 @@ function createAquilaRelief(scale = 0.55) {
     wm.castShadow = wm.receiveShadow = true;
     grp.add(wm);
 
-    // Eagle head silhouette
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.055, 0.13), MATS.armorTrim);
-    head.position.set(side * 0.08, 0.03, -0.14);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.13), MATS.armorTrim);
+    head.position.set(side * 0.08, 0.035, -0.14);
     head.rotation.y = side * 0.35;
     grp.add(head);
   }
-  // Central chest shield + tail feathers
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.06, 0.06, 6), MATS.armorTrim);
-  chest.position.set(0, 0.03, 0.04);
+  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.06, 0.07, 6), MATS.armorTrim);
+  chest.position.set(0, 0.035, 0.04);
   grp.add(chest);
 
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.045, 0.22), MATS.armorTrim);
-  tail.position.set(0, 0.025, 0.22);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.22), MATS.armorTrim);
+  tail.position.set(0, 0.03, 0.22);
   grp.add(tail);
 
   grp.scale.setScalar(scale);
@@ -507,61 +505,61 @@ function createAquilaRelief(scale = 0.55) {
 }
 
 /**
- * Twin-Barrel Heavy Flak / Stubber Turret Emplacement (placed inside outer firing bays!)
+ * Twin-Barrel Heavy Flak / Stubber Turret Emplacement
+ * Mounted on an armored firing step deck so gun shield & barrels clear the notched embrasure sill cleanly!
  */
-function createTwinAutocannonEmplacement() {
+function createTwinAutocannonEmplacement(mountHeightFromFloor = 0.85) {
   const grp = new THREE.Group();
   grp.name = "Twin_Autocannon_Emplacement";
 
-  // Pintle Pedestal + Rotating Traverse Cradle
-  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.10, 8), MATS.armorDark);
-  basePlate.position.y = 0.05;
-  basePlate.castShadow = basePlate.receiveShadow = true;
+  // Raised hexagonal gunner firing platform + pintle base
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 0.36, 8), MATS.armorDark);
+  deck.position.y = 0.18;
+  deck.castShadow = deck.receiveShadow = true;
+  grp.add(deck);
+
+  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.10, 8), MATS.armorTrim);
+  basePlate.position.y = 0.41;
+  basePlate.castShadow = true;
   grp.add(basePlate);
 
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.88, 10), MATS.gunmetal);
-  post.position.y = 0.50;
+  const cradleY = Math.max(0.95, mountHeightFromFloor);
+  const postH = cradleY - 0.42;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, postH, 10), MATS.gunmetal);
+  post.position.y = 0.42 + postH * 0.5;
   post.castShadow = true;
   grp.add(post);
 
   const cradle = new THREE.Group();
-  cradle.position.set(0, 0.98, 0);
-  cradle.rotation.x = -0.06;
+  cradle.position.set(0, cradleY, 0.08);
+  cradle.rotation.x = -0.04;
   grp.add(cradle);
 
-  // Breech Receiver Block
-  const breech = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.30, 0.68), MATS.armorDark);
+  const breech = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.28, 0.62), MATS.armorDark);
   breech.castShadow = true;
   cradle.add(breech);
 
-  // Angled Armored Gun Shield
-  const shieldL = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.56, 0.07), MATS.armor);
-  shieldL.position.set(-0.24, 0.08, 0.24);
-  shieldL.rotation.y = 0.18;
-  shieldL.rotation.x = -0.14;
-  shieldL.castShadow = true;
-  cradle.add(shieldL);
-
-  const shieldR = shieldL.clone();
-  shieldR.position.x = 0.24;
-  shieldR.rotation.y = -0.18;
-  cradle.add(shieldR);
-
-  // Twin Ammo Hoppers on sides
+  // Angled Armored Gun Shield clearing the embrasure notch
   for (const s of [-1, 1]) {
-    const drum = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.30), MATS.armorTrim);
-    drum.position.set(s * 0.34, -0.04, -0.04);
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.54, 0.07), MATS.armorTrim);
+    shield.position.set(s * 0.23, 0.10, 0.26);
+    shield.rotation.y = -s * 0.18;
+    shield.rotation.x = -0.14;
+    shield.castShadow = true;
+    cradle.add(shield);
+
+    const drum = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.28), MATS.armor);
+    drum.position.set(s * 0.33, -0.03, -0.04);
     drum.castShadow = true;
     cradle.add(drum);
 
-    // Perforated Cooling Jacket + Long Heavy Barrel + Flash Suppressor
     const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.058, 0.72, 10), MATS.gunmetal);
     jacket.rotation.x = Math.PI * 0.5;
-    jacket.position.set(s * 0.11, 0.02, 0.64);
+    jacket.position.set(s * 0.11, 0.02, 0.62);
     jacket.castShadow = true;
     cradle.add(jacket);
 
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.92, 10), MATS.gunmetal);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.96, 10), MATS.gunmetal);
     barrel.rotation.x = Math.PI * 0.5;
     barrel.position.set(s * 0.11, 0.02, 1.38);
     barrel.castShadow = true;
@@ -569,24 +567,18 @@ function createTwinAutocannonEmplacement() {
 
     const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.034, 0.14, 8), MATS.armorDark);
     muzzle.rotation.x = Math.PI * 0.5;
-    muzzle.position.set(s * 0.11, 0.02, 1.84);
+    muzzle.position.set(s * 0.11, 0.02, 1.86);
     cradle.add(muzzle);
-  }
 
-  // Rear Spade Grips
-  for (const s of [-1, 1]) {
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.24, 8), MATS.gunmetal);
-    grip.position.set(s * 0.14, 0.06, -0.44);
+    grip.position.set(s * 0.14, 0.06, -0.40);
     cradle.add(grip);
   }
 
   return grp;
 }
 
-/**
- * Coiled Concertina Razor-Wire Helix along a straight run of length L
- */
-function createRazorWireCoil(length, radius = 0.28) {
+function createRazorWireCoil(length, radius = 0.27) {
   const turns = Math.max(4, Math.round(length * 2.4));
   const segs = turns * 12;
   const pts = [];
@@ -594,19 +586,16 @@ function createRazorWireCoil(length, radius = 0.28) {
     const t = i / segs;
     const ang = t * turns * Math.PI * 2;
     const z = (t - 0.5) * length;
-    const x = Math.cos(ang) * radius + z * 0.01;
-    const y = Math.sin(ang) * radius + radius;
-    pts.push(new THREE.Vector3(x, y, z));
+    pts.push(new THREE.Vector3(Math.cos(ang) * radius, Math.sin(ang) * radius + radius, z));
   }
   const curve = new THREE.CatmullRomCurve3(pts);
-  const geo = new THREE.TubeGeometry(curve, segs, 0.014, 5, false);
-  const mesh = new THREE.Mesh(geo, MATS.wire);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, 0.014, 5, false), MATS.wire);
   mesh.castShadow = true;
   return mesh;
 }
 
 // ============================================================================
-// 3. STRAIGHT MODULAR TRENCH WALL BAY GENERATOR
+// 3. STRAIGHT MODULAR TRENCH RUN (Clean Seams, Interior Buttress Fins Only)
 // ============================================================================
 function buildStraightTrenchRun(start, end, cfg) {
   const grp = new THREE.Group();
@@ -617,7 +606,6 @@ function buildStraightTrenchRun(start, end, cfg) {
   if (len < 0.08) return grp;
 
   const dir = delta.clone().divideScalar(len);
-  const right = new THREE.Vector3(-dir.z, 0, dir.x); // +X in local segment space
   const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
 
   const local = new THREE.Group();
@@ -635,7 +623,6 @@ function buildStraightTrenchRun(start, end, cfg) {
   bed.receiveShadow = true;
   local.add(bed);
 
-  // Continuous Left & Right Wall Core + Firing Step + Top Parapet Rim + Outer Sloped Glacis
   for (const s of [-1, 1]) {
     // Firing Step along interior base
     const fireStep = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, len), MATS.armorDark);
@@ -643,7 +630,7 @@ function buildStraightTrenchRun(start, end, cfg) {
     fireStep.castShadow = fireStep.receiveShadow = true;
     local.add(fireStep);
 
-    // Interior wall vertical backing
+    // Interior vertical backing
     const innerBack = new THREE.Mesh(new THREE.BoxGeometry(0.14, wallH - floorH, len), MATS.armorDark);
     innerBack.position.set(s * (wRim - 0.05), floorH + (wallH - floorH) * 0.5, 0);
     innerBack.castShadow = innerBack.receiveShadow = true;
@@ -656,7 +643,7 @@ function buildStraightTrenchRun(start, end, cfg) {
     topDeck.castShadow = topDeck.receiveShadow = true;
     local.add(topDeck);
 
-    // Outer Sloped Armored Glacis Apron (quad along full run, exact seam match to corners!)
+    // Outer Sloped Armored Glacis Apron (verified outward + upward winding)
     const p0 = new THREE.Vector3(s * wOuterTop, wallH, -len * 0.5);
     const p1 = new THREE.Vector3(s * wOuterTop, wallH, len * 0.5);
     const p2 = new THREE.Vector3(s * wSkirt, 0, len * 0.5);
@@ -664,18 +651,14 @@ function buildStraightTrenchRun(start, end, cfg) {
     const pts = s > 0 ? [p0, p1, p2, p3] : [p0, p3, p2, p1];
     local.add(buildQuadMesh(pts, MATS.armor, `Glacis_${s > 0 ? "R" : "L"}`));
 
-    // Horizontal beveled armor strip along parapet top outer edge
     const lip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, len), MATS.armorTrim);
     lip.position.set(s * wOuterTop, wallH - 0.03, 0);
     local.add(lip);
   }
 
-  // Modular Bay Details: Duckboard Grate Panels, Interior Pilaster Ribs, Triangular Buttress Fins, Cross-Struts
   const grateW = wFloor * 2 - 0.64;
   for (let b = 0; b < bays; b++) {
     const zc = -len * 0.5 + (b + 0.5) * stepZ;
-
-    // Raised Framed Duckboard Steel Grate Plate
     if (grateW > 0.35 && stepZ > 0.35) {
       const frame = new THREE.Mesh(new THREE.BoxGeometry(grateW, 0.07, stepZ * 0.84), MATS.armor);
       frame.position.set(0, floorH + 0.035, zc);
@@ -688,7 +671,6 @@ function buildStraightTrenchRun(start, end, cfg) {
       local.add(grate);
     }
 
-    // Recessed Interior Bulkhead Panel Frames
     for (const s of [-1, 1]) {
       const panel = new THREE.Mesh(new THREE.BoxGeometry(0.06, wallH - 0.64, stepZ * 0.72), MATS.armor);
       panel.position.set(s * (wRim - 0.13), 0.48 + (wallH - 0.64) * 0.5, zc);
@@ -697,63 +679,53 @@ function buildStraightTrenchRun(start, end, cfg) {
     }
   }
 
-  // Bay Divider Pilasters + Signature Triangular Glacis Buttress Wedge Fins
-  for (let b = 0; b <= bays; b++) {
+  // Interior bay pilasters & exterior triangular buttress fins (strictly at interior bay dividers 0 < b < bays!)
+  for (let b = 1; b < bays; b++) {
     const zb = -len * 0.5 + b * stepZ;
-    const isEdge = b === 0 || b === bays;
+    const distToEnd = Math.min(zb + len * 0.5, len * 0.5 - zb);
     for (const s of [-1, 1]) {
-      // Interior Vertical I-Beam Pilaster Rib
-      if (!isEdge || bays === 1) {
-        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH - floorH, 0.14), MATS.armorTrim);
-        pil.position.set(s * (wRim - 0.16), floorH + (wallH - floorH) * 0.5, zb);
-        pil.castShadow = pil.receiveShadow = true;
-        local.add(pil);
-      }
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH - floorH, 0.14), MATS.armorTrim);
+      pil.position.set(s * (wRim - 0.16), floorH + (wallH - floorH) * 0.5, zb);
+      pil.castShadow = pil.receiveShadow = true;
+      local.add(pil);
 
-      // Triangular Buttress Fin projecting from sloped exterior glacis!
-      if (showButtress && (!isEdge || b === 0 && bays > 1)) {
+      if (showButtress && distToEnd > 0.65) {
         const finShape = new THREE.Shape();
         finShape.moveTo(0, 0);
-        finShape.lineTo(wSkirt - wOuterTop + 0.24, 0);
-        finShape.lineTo(0.28, wallH - 0.06);
-        finShape.lineTo(0, wallH - 0.06);
+        finShape.lineTo(wSkirt - wOuterTop + 0.22, 0);
+        finShape.lineTo(0.26, wallH - 0.08);
+        finShape.lineTo(0, wallH - 0.08);
         finShape.closePath();
 
         const fg = new THREE.ExtrudeGeometry(finShape, {
-          depth: 0.16,
-          bevelEnabled: true,
-          bevelThickness: 0.02,
-          bevelSize: 0.02,
-          bevelSegments: 1
+          depth: 0.15, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1
         });
-        fg.translate(0, 0, -0.08);
-        if (s < 0) fg.scale(-1, 1, 1);
+        fg.translate(0, 0, -0.075);
         const fin = new THREE.Mesh(fg, MATS.armorTrim);
         fin.position.set(s * wOuterTop, 0, zb);
+        if (s < 0) fin.rotation.y = Math.PI;
         fin.castShadow = fin.receiveShadow = true;
         local.add(fin);
       }
     }
 
-    // Overhead Transverse Steel Trench Cross-Brace Gantry Strut (every 2nd bay divider)
-    if (showStruts && b > 0 && b < bays && b % 2 === 0) {
-      const span = wRim * 2 + 0.12;
+    if (showStruts && b % 2 === 0) {
+      const span = wRim * 2 + 0.10;
       const strut = new THREE.Mesh(new THREE.BoxGeometry(span, 0.11, 0.13), MATS.armorTrim);
       strut.position.set(0, wallH - 0.10, zb);
       strut.castShadow = true;
       local.add(strut);
 
       for (const s of [-1, 1]) {
-        const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.16), MATS.armorDark);
+        const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.15), MATS.armorDark);
         gusset.position.set(s * (wRim - 0.12), wallH - 0.18, zb);
         local.add(gusset);
       }
     }
   }
 
-  // Concertina Razor-Wire Coil along the +R outer front glacis
-  if (showWire && len > 1.8) {
-    const wire = createRazorWireCoil(len * 0.82, 0.27);
+  if (showWire && len > 2.2) {
+    const wire = createRazorWireCoil(len * 0.78, 0.27);
     wire.position.set(wSkirt + 0.38, 0.02, 0);
     local.add(wire);
   }
@@ -762,202 +734,317 @@ function buildStraightTrenchRun(start, end, cfg) {
 }
 
 // ============================================================================
-// 4. EXACT MITERED CORNER BASTION & FIRING-BAY MESH GENERATOR
+// 4. UNIFIED N-WAY PLANAR JUNCTION / CORNER BASTION / CROSSROADS BUILDER
 // ============================================================================
-function buildCornerBastion(vertexPos, anchorIn, anchorOut, dIn, dOut, cornerMode, cfg, debugGroup) {
+/**
+ * Builds ANY node of degree >= 2:
+ * - Degree 2 (corner): 1 inner mitered wedge (delta < PI) + 1 outer prow bastion wedge (delta > PI)
+ * - Degree 3 (T/Y junction): 3 wedges + 3-way walkable floor plaza
+ * - Degree 4+ (X intersection / crossroads): 4+ wedges + open walkable crossroads plaza (ZERO blocking walls!)
+ */
+function buildPlanarJunction(node, rays, cfg, debugGroup) {
   const grp = new THREE.Group();
-  grp.name = "Corner_Bastion_Junction";
+  grp.name = rays.length >= 3 ? "Crossroads_Junction" : "Corner_Bastion_Junction";
 
   const { wFloor, wRim, wOuterTop, wSkirt, wallH, floorH, showEagles, showTurrets } = cfg;
+  const P = node.pos;
+  const d = rays.length;
+  const stepH = floorH + 0.36;
 
-  // Right-hand perpendiculars in XZ: r = d x Y = (-d.z, 0, d.x)
-  const rIn = new THREE.Vector3(-dIn.z, 0, dIn.x).normalize();
-  const rOut = new THREE.Vector3(-dOut.z, 0, dOut.x).normalize();
+  // For every ray k pointing OUTWARD from P:
+  // right vector r_k = (-dir.z, 0, dir.x), left vector l_k = -r_k = (dir.z, 0, -dir.x)
+  for (const ray of rays) {
+    ray.r = new THREE.Vector3(-ray.dir.z, 0, ray.dir.x).normalize();
+    ray.l = ray.r.clone().negate();
+    ray.anchor = P.clone().addScaledVector(ray.dir, ray.setback);
+  }
 
-  // Signed turn: crossY = dIn.z * dOut.x - dIn.x * dOut.z
-  // crossY < 0 => RIGHT turn (outside is LEFT = -1, inside is RIGHT = +1)
-  // crossY > 0 => LEFT turn (outside is RIGHT = +1, inside is LEFT = -1)
-  const crossY = dIn.z * dOut.x - dIn.x * dOut.z;
-  const outSign = crossY < 0 ? -1 : 1;
-  const inSign = -outSign;
-
-  const dot = THREE.MathUtils.clamp(dIn.dot(dOut), -0.97, 0.999);
-  const halfTurn = 0.5 * Math.acos(dot); // 0 .. ~83 deg
-  const cosHalf = Math.max(0.16, Math.cos(halfTurn));
-
-  // Inside & Outside bisector unit vectors
-  const bIn = new THREE.Vector3().addVectors(rIn, rOut).multiplyScalar(inSign);
-  if (bIn.lengthSq() < 1e-6) bIn.copy(rIn).multiplyScalar(inSign);
-  else bIn.normalize();
-  const bOut = bIn.clone().negate();
-
-  // Helper to get exact point on incoming or outgoing seam at signed lateral offset w
-  const ptIn = (w, y = 0) => anchorIn.clone().addScaledVector(rIn, w).setY(y);
-  const ptOut = (w, y = 0) => anchorOut.clone().addScaledVector(rOut, w).setY(y);
-
-  // Inside miter point at offset w (exact intersection of inner offset rails, safe on clamped short segments)
-  const insideMiter = (w, y = 0) => {
-    const reach = Math.min(w / cosHalf, w * 3.4);
-    const cand = vertexPos.clone().addScaledVector(bIn, reach).setY(y);
-    const pA = ptIn(inSign * w, y);
-    const pB = ptOut(inSign * w, y);
-    // If segment setback was clamped shorter than w * tan(halfTurn), fallback to midpoint bevel
-    if (cand.clone().sub(pA).dot(dIn) < -0.05) {
-      return new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5).setY(y);
+  // Helper: compute exact mitered point inside wedge (rayA -> rayB, CCW angle delta) at offset w
+  function computeWedgeMiter(rayA, rayB, delta, w) {
+    const cosH = Math.cos(delta * 0.5);
+    // Bisector pointing INTO wedge from P
+    const bis = new THREE.Vector3().addVectors(rayA.dir, rayB.dir);
+    if (delta > Math.PI - 0.05) bis.negate();
+    if (bis.lengthSq() < 1e-6) {
+      // Opposite 180° rays: left of rayA IS the wedge bisector!
+      bis.copy(rayA.l);
+    } else {
+      bis.normalize();
+    }
+    const sinH = Math.max(0.22, Math.sin(delta * 0.5));
+    const reach = Math.min(w / sinH, Math.min(rayA.setback, rayB.setback) * 1.45 + w);
+    const pA = rayA.anchor.clone().addScaledVector(rayA.l, w);
+    const pB = rayB.anchor.clone().addScaledVector(rayB.r, w);
+    const cand = P.clone().addScaledVector(bis, reach);
+    // Ensure cand doesn't fold past seam rayA.anchor or rayB.anchor on clamped ultra-short edges
+    if (cand.clone().sub(pA).dot(rayA.dir) > 0.02 || cand.clone().sub(pB).dot(rayB.dir) > 0.02) {
+      return new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
     }
     return cand;
-  };
+  }
 
-  // Chamfered Outer Prow Shoulder Points (creating the exact 3-facet bunker prow from the photo!)
-  const prowBayExpand = cornerMode === "miter" ? 0.0 : 0.72;
-  const armTanIn = dIn.clone().normalize();
-  const armTanOut = dOut.clone().normalize();
+  // Build each CCW wedge sector (rayA = rays[k], rayB = rays[(k+1)%d])
+  const floorPoly = [];
+  const gratePoly = [];
 
-  // Two shoulder tangent vectors around the convex prow arc
-  const shDir1 = new THREE.Vector3().addVectors(rIn.clone().multiplyScalar(outSign), bOut).normalize();
-  const shDir2 = new THREE.Vector3().addVectors(rOut.clone().multiplyScalar(outSign), bOut).normalize();
+  for (let k = 0; k < d; k++) {
+    const rayA = rays[k];
+    const rayB = rays[(k + 1) % d];
+    let delta = rayB.ang - rayA.ang;
+    if (delta <= 0) delta += Math.PI * 2;
 
-  const prowCenter = vertexPos.clone().addScaledVector(bOut, prowBayExpand);
-  const sh1Base = prowCenter.clone().addScaledVector(armTanIn, -0.58);
-  const sh2Base = prowCenter.clone().addScaledVector(armTanOut, 0.58);
+    const isOuterProw = delta > Math.PI + 0.12 && node.mode !== "miter";
 
-  const outerPt1 = (w, y = 0) => sh1Base.clone().addScaledVector(shDir1, w).setY(y);
-  const outerPt2 = (w, y = 0) => sh2Base.clone().addScaledVector(shDir2, w).setY(y);
+    // Walk floor polygon CCW around P: enter rayA right -> rayA left -> wedge floor corner(s) -> ...
+    floorPoly.push(rayA.anchor.clone().addScaledVector(rayA.r, wFloor));
+    floorPoly.push(rayA.anchor.clone().addScaledVector(rayA.l, wFloor));
+    gratePoly.push(rayA.anchor.clone().addScaledVector(rayA.r, wFloor - 0.34));
+    gratePoly.push(rayA.anchor.clone().addScaledVector(rayA.l, wFloor - 0.34));
 
-  // 1. Exact Recessed Trench Floor Slab (polygon connecting InSeam -> InsideMiter -> OutSeam -> OuterProw)
-  const floorPoly = [
-    ptIn(inSign * wFloor),
-    insideMiter(wFloor),
-    ptOut(inSign * wFloor),
-    ptOut(outSign * wFloor),
-    outerPt2(wFloor),
-    outerPt1(wFloor),
-    ptIn(outSign * wFloor)
-  ];
-  const floorSlab = buildPolygonSlab(floorPoly, 0, floorH, MATS.armorDark, "Corner_Floor_Bed");
-  if (floorSlab) grp.add(floorSlab);
+    if (!isOuterProw) {
+      // CONCAVE / INNER CORNER / CROSSROADS QUADRANT (delta <= 187 deg)
+      const mFloor = computeWedgeMiter(rayA, rayB, delta, wFloor);
+      const mStep = computeWedgeMiter(rayA, rayB, delta, wFloor - 0.28);
+      const mRim = computeWedgeMiter(rayA, rayB, delta, wRim);
+      const mTop = computeWedgeMiter(rayA, rayB, delta, wOuterTop);
+      const mSkirt = computeWedgeMiter(rayA, rayB, delta, wSkirt);
 
-  // Raised Steel Grate Deck Inset inside Corner Bay (matching trapezoidal/pentagonal deck in photo!)
-  const deckInset = [
-    ptIn(inSign * (wFloor - 0.34)),
-    insideMiter(wFloor - 0.34),
-    ptOut(inSign * (wFloor - 0.34)),
-    ptOut(outSign * (wFloor - 0.28)),
-    outerPt2(wFloor - 0.28),
-    outerPt1(wFloor - 0.28),
-    ptIn(outSign * (wFloor - 0.28))
-  ];
-  const grateDeck = buildPolygonSlab(deckInset, floorH, floorH + 0.075, MATS.grate, "Corner_Grate_Deck");
-  if (grateDeck) grp.add(grateDeck);
+      floorPoly.push(mFloor);
+      gratePoly.push(mStep);
 
-  // 2. Inside Elbow Wall Loop (3 points: InSeam -> InsideMiter -> OutSeam)
-  const inLoop = [
-    { base: ptIn(inSign * wRim), top: ptIn(inSign * wOuterTop), skirt: ptIn(inSign * wSkirt) },
-    { base: insideMiter(wRim), top: insideMiter(wOuterTop), skirt: insideMiter(wSkirt) },
-    { base: ptOut(inSign * wRim), top: ptOut(inSign * wOuterTop), skirt: ptOut(inSign * wSkirt) }
-  ];
+      const wallPts = [
+        {
+          floor: rayA.anchor.clone().addScaledVector(rayA.l, wFloor),
+          step: rayA.anchor.clone().addScaledVector(rayA.l, wFloor - 0.28),
+          rim: rayA.anchor.clone().addScaledVector(rayA.l, wRim),
+          top: rayA.anchor.clone().addScaledVector(rayA.l, wOuterTop),
+          skirt: rayA.anchor.clone().addScaledVector(rayA.l, wSkirt)
+        },
+        { floor: mFloor, step: mStep, rim: mRim, top: mTop, skirt: mSkirt },
+        {
+          floor: rayB.anchor.clone().addScaledVector(rayB.r, wFloor),
+          step: rayB.anchor.clone().addScaledVector(rayB.r, wFloor - 0.28),
+          rim: rayB.anchor.clone().addScaledVector(rayB.r, wRim),
+          top: rayB.anchor.clone().addScaledVector(rayB.r, wOuterTop),
+          skirt: rayB.anchor.clone().addScaledVector(rayB.r, wSkirt)
+        }
+      ];
 
-  // Outside Convex Prow Wall Loop (4 points: InSeam -> Shoulder1 -> Shoulder2 -> OutSeam)
-  const outLoop = [
-    { base: ptIn(outSign * wRim), top: ptIn(outSign * wOuterTop), skirt: ptIn(outSign * wSkirt) },
-    { base: outerPt1(wRim), top: outerPt1(wOuterTop + 0.22), skirt: outerPt1(wSkirt + 0.12) },
-    { base: outerPt2(wRim), top: outerPt2(wOuterTop + 0.22), skirt: outerPt2(wSkirt + 0.12) },
-    { base: ptOut(outSign * wRim), top: ptOut(outSign * wOuterTop), skirt: ptOut(outSign * wSkirt) }
-  ];
+      buildWedgeWallChain(grp, wallPts, wallH, floorH, stepH, -1);
 
-  function buildWallChain(loop, isInsideSide) {
-    // Winding verified so InnerWall faces trench interior, TopDeck faces +Y, and Glacis faces outward/+Y
-    const flip = (isInsideSide ? inSign : outSign) < 0;
-    for (let i = 0; i < loop.length - 1; i++) {
-      const A = loop[i], B = loop[i + 1];
-
-      // Inner vertical trench wall face
-      const vA0 = A.base.clone().setY(floorH), vB0 = B.base.clone().setY(floorH);
-      const vB1 = B.base.clone().setY(wallH), vA1 = A.base.clone().setY(wallH);
-      grp.add(buildQuadMesh(flip ? [vA0, vB0, vB1, vA1] : [vA0, vA1, vB1, vB0], MATS.armorDark, "Corner_InnerWall"));
-
-      // Top parapet deck plate
-      const tA0 = A.base.clone().setY(wallH), tB0 = B.base.clone().setY(wallH);
-      const tB1 = B.top.clone().setY(wallH), tA1 = A.top.clone().setY(wallH);
-      grp.add(buildQuadMesh(flip ? [tA0, tB0, tB1, tA1] : [tA0, tA1, tB1, tB0], MATS.armor, "Corner_TopDeck"));
-
-      // Outer sloped armored glacis face
-      const gA0 = A.top.clone().setY(wallH), gB0 = B.top.clone().setY(wallH);
-      const gB1 = B.skirt.clone().setY(0), gA1 = A.skirt.clone().setY(0);
-      grp.add(buildQuadMesh(flip ? [gA0, gB0, gB1, gA1] : [gA0, gA1, gB1, gB0], MATS.armor, "Corner_Glacis"));
-
-      // Beveled parapet lip ridge along outer top edge
-      const edgeMid = new THREE.Vector3().addVectors(A.top, B.top).multiplyScalar(0.5).setY(wallH - 0.02);
-      const edgeLen = A.top.distanceTo(B.top);
-      if (edgeLen > 0.12) {
-        const edgeDir = new THREE.Vector3().subVectors(B.top, A.top).normalize();
-        const lip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, edgeLen), MATS.armorTrim);
-        lip.position.copy(edgeMid);
-        lip.rotation.y = Math.atan2(edgeDir.x, edgeDir.z);
-        lip.castShadow = true;
-        grp.add(lip);
-      }
-    }
-
-    // Pilaster ribs at the miter joints
-    for (let i = 0; i < loop.length; i++) {
-      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH - floorH, 0.18), MATS.armorTrim);
-      pil.position.copy(loop[i].base).setY(floorH + (wallH - floorH) * 0.5);
-      pil.rotation.y = Math.atan2(bOut.x, bOut.z);
+      // Flush interior corner pilaster inside the miter wall
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.16, wallH - floorH, 0.16), MATS.armorTrim);
+      pil.position.copy(mRim).setY(floorH + (wallH - floorH) * 0.5);
+      pil.rotation.y = Math.atan2(rayA.l.x + rayB.r.x, rayA.l.z + rayB.r.z);
       pil.castShadow = true;
       grp.add(pil);
+    } else {
+      // CONVEX EXTERIOR BASTION PROW (delta > PI + 0.12):
+      // Flared arrowhead shoulders + optional lowered Gun-Bay Embrasure Notch + Twin-Autocannon Turret!
+      const bOut = new THREE.Vector3().addVectors(rayA.l, rayB.r);
+      if (bOut.lengthSq() < 1e-6) bOut.copy(rayA.l);
+      else bOut.normalize();
+
+      const bendAngle = 2 * Math.PI - delta; // e.g. 90 deg turn => bendAngle = PI/2
+      const hasTurret = showTurrets && (
+        node.mode === "flak" ||
+        (node.mode === "auto" && bendAngle <= Math.PI - 0.58) // sharp/medium turns <= ~146 deg interior angle!
+      );
+
+      const prowExpand = 0.72;
+      const prowCenter = P.clone().addScaledVector(bOut, prowExpand);
+      const sh1Base = prowCenter.clone().addScaledVector(rayA.dir, 0.56);
+      const sh2Base = prowCenter.clone().addScaledVector(rayB.dir, 0.56);
+
+      const shDir1 = new THREE.Vector3().addVectors(rayA.l, bOut).normalize();
+      const shDir2 = new THREE.Vector3().addVectors(rayB.r, bOut).normalize();
+
+      const wallPts = [
+        {
+          floor: rayA.anchor.clone().addScaledVector(rayA.l, wFloor),
+          step: rayA.anchor.clone().addScaledVector(rayA.l, wFloor - 0.28),
+          rim: rayA.anchor.clone().addScaledVector(rayA.l, wRim),
+          top: rayA.anchor.clone().addScaledVector(rayA.l, wOuterTop),
+          skirt: rayA.anchor.clone().addScaledVector(rayA.l, wSkirt),
+          h: wallH
+        },
+        {
+          floor: sh1Base.clone().addScaledVector(shDir1, wFloor),
+          step: sh1Base.clone().addScaledVector(shDir1, wFloor - 0.28),
+          rim: sh1Base.clone().addScaledVector(shDir1, wRim),
+          top: sh1Base.clone().addScaledVector(shDir1, wOuterTop + 0.22),
+          skirt: sh1Base.clone().addScaledVector(shDir1, wSkirt + 0.12),
+          h: hasTurret ? wallH - 0.48 : wallH // Lowered embrasure sill on the front gun bay!
+        },
+        {
+          floor: sh2Base.clone().addScaledVector(shDir2, wFloor),
+          step: sh2Base.clone().addScaledVector(shDir2, wFloor - 0.28),
+          rim: sh2Base.clone().addScaledVector(shDir2, wRim),
+          top: sh2Base.clone().addScaledVector(shDir2, wOuterTop + 0.22),
+          skirt: sh2Base.clone().addScaledVector(shDir2, wSkirt + 0.12),
+          h: hasTurret ? wallH - 0.48 : wallH
+        },
+        {
+          floor: rayB.anchor.clone().addScaledVector(rayB.r, wFloor),
+          step: rayB.anchor.clone().addScaledVector(rayB.r, wFloor - 0.28),
+          rim: rayB.anchor.clone().addScaledVector(rayB.r, wRim),
+          top: rayB.anchor.clone().addScaledVector(rayB.r, wOuterTop),
+          skirt: rayB.anchor.clone().addScaledVector(rayB.r, wSkirt),
+          h: wallH
+        }
+      ];
+
+      floorPoly.push(wallPts[1].floor.clone(), wallPts[2].floor.clone());
+      gratePoly.push(wallPts[1].step.clone(), wallPts[2].step.clone());
+
+      // Build stepped-down embrasure wall on front segment [1->2] when turret is mounted!
+      buildWedgeWallChain(grp, wallPts, wallH, floorH, stepH, hasTurret ? 1 : -1);
+
+      // Embossed Winged-Eagle Aquila Reliefs on the two wide flared wing shoulders (segments 0->1 and 2->3)
+      if (showEagles) {
+        for (const segIdx of [0, 2]) {
+          const A = wallPts[segIdx], B = wallPts[segIdx + 1];
+          const topMid = new THREE.Vector3().addVectors(A.top, B.top).multiplyScalar(0.5).setY((A.h + B.h) * 0.5);
+          const skirtMid = new THREE.Vector3().addVectors(A.skirt, B.skirt).multiplyScalar(0.5).setY(0);
+          const plateCenter = new THREE.Vector3().lerpVectors(topMid, skirtMid, 0.46);
+          const slopeVec = new THREE.Vector3().subVectors(skirtMid, topMid);
+          const horizLen = Math.hypot(slopeVec.x, slopeVec.z);
+          const slopePitch = Math.atan2(-slopeVec.y, horizLen);
+          const yaw = Math.atan2(slopeVec.x, slopeVec.z);
+
+          const eagle = createAquilaRelief(0.62);
+          eagle.position.copy(plateCenter);
+          eagle.position.y += 0.03;
+          eagle.rotation.order = "YXZ";
+          eagle.rotation.y = yaw;
+          eagle.rotation.x = slopePitch;
+          grp.add(eagle);
+        }
+      }
+
+      // Mount Twin-Autocannon Turret on raised firing deck, firing OVER the lowered front embrasure sill!
+      if (hasTurret) {
+        const sillH = wallH - 0.48;
+        const turret = createTwinAutocannonEmplacement(sillH + 0.34);
+        const gunPos = P.clone().addScaledVector(bOut, prowExpand * 0.65 + 0.15);
+        turret.position.set(gunPos.x, floorH + 0.075, gunPos.z);
+        turret.rotation.y = Math.atan2(bOut.x, bOut.z);
+        grp.add(turret);
+      }
+
+      if (debugGroup) {
+        debugGroup.add(new THREE.ArrowHelper(bOut, P.clone().setY(wallH + 0.4), 2.4, 0xffaa33, 0.45, 0.25));
+      }
     }
   }
 
-  buildWallChain(inLoop, true);
-  buildWallChain(outLoop, false);
+  // Central Walkable Junction Floor Bed + Ribbed Steel Grate Deck!
+  const floorSlab = buildPolygonSlab(floorPoly, 0, floorH, MATS.armorDark, "Junction_Floor_Bed");
+  if (floorSlab) grp.add(floorSlab);
 
-  // 3. Embossed Imperial Winged-Eagle Reliefs on the two Flared Wing Glacis Shoulders!
-  if (showEagles && cornerMode !== "miter") {
-    for (const segIdx of [0, 2]) {
-      const A = outLoop[segIdx], B = outLoop[segIdx + 1];
-      const topMid = new THREE.Vector3().addVectors(A.top, B.top).multiplyScalar(0.5).setY(wallH);
-      const skirtMid = new THREE.Vector3().addVectors(A.skirt, B.skirt).multiplyScalar(0.5).setY(0);
-      const plateCenter = new THREE.Vector3().lerpVectors(topMid, skirtMid, 0.44);
-      const slopeVec = new THREE.Vector3().subVectors(skirtMid, topMid);
-      const horizLen = Math.hypot(slopeVec.x, slopeVec.z);
-      const slopePitch = Math.atan2(-slopeVec.y, horizLen);
-      const yaw = Math.atan2(slopeVec.x, slopeVec.z);
+  const grateDeck = buildPolygonSlab(gratePoly, floorH, floorH + 0.075, MATS.grate, "Junction_Grate_Deck");
+  if (grateDeck) grp.add(grateDeck);
 
-      const eagle = createAquilaRelief(0.56);
-      eagle.position.copy(plateCenter).addScaledVector(slopeVec.clone().normalize(), 0.01);
-      eagle.position.y += 0.03;
-      eagle.rotation.order = "YXZ";
-      eagle.rotation.y = yaw;
-      eagle.rotation.x = slopePitch;
-      grp.add(eagle);
-    }
-  }
-
-  // 4. Corner Twin-Autocannon Flak Emplacement inside outward firing bay!
-  const hasTurret = showTurrets && (
-    cornerMode === "flak" ||
-    (cornerMode === "auto" && halfTurn >= 0.30) // >= ~34 deg turn gets a gun bay!
-  );
-  if (hasTurret) {
-    const turret = createTwinAutocannonEmplacement();
-    const gunPos = vertexPos.clone().addScaledVector(bOut, prowBayExpand * 0.55 + 0.10);
-    turret.position.set(gunPos.x, floorH + 0.075, gunPos.z);
-    turret.rotation.y = Math.atan2(bOut.x, bOut.z);
-    grp.add(turret);
-  }
-
-  // Optional debug vectors (outside geometry)
-  if (debugGroup) {
-    const arrow = new THREE.ArrowHelper(bOut, vertexPos.clone().setY(wallH + 0.35), 2.2, 0xffaa33, 0.45, 0.25);
-    debugGroup.add(arrow);
+  // Add subtle cross-rib deck framing inside large corners/crossroads
+  if (d >= 3) {
+    const centerCap = new THREE.Mesh(new THREE.CylinderGeometry(wFloor * 0.72, wFloor * 0.76, 0.05, 8), MATS.armor);
+    centerCap.position.set(P.x, floorH + 0.06, P.z);
+    centerCap.receiveShadow = true;
+    grp.add(centerCap);
+    const centerGrate = new THREE.Mesh(new THREE.CylinderGeometry(wFloor * 0.56, wFloor * 0.56, 0.03, 8), MATS.grate);
+    centerGrate.position.set(P.x, floorH + 0.09, P.z);
+    centerGrate.receiveShadow = true;
+    grp.add(centerGrate);
   }
 
   return grp;
 }
 
+/**
+ * Shared exact CCW wedge wall builder (used for BOTH inner miter corners, crossroads quadrants, & outer gun-bay prows!)
+ * Verified winding: [P0, P1, Q1, Q0] faces INTO trench for InnerWall, +Y for TopDeck, and OUTWARD/+Y for Glacis!
+ */
+function buildWedgeWallChain(grp, pts, defaultWallH, floorH, stepH, embrasureSegIdx = -1) {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const A = pts[i], B = pts[i + 1];
+    const isEmbrasure = i === embrasureSegIdx;
+    const hA = isEmbrasure ? (A.h ?? defaultWallH) : defaultWallH;
+    const hB = isEmbrasure ? (B.h ?? defaultWallH) : defaultWallH;
+
+    // 1. Firing Step along inner base (skip on lowered gun embrasure bay so turret pedestal sits cleanly)
+    if (!isEmbrasure) {
+      // Visible vertical riser at inner edge (A.step -> B.step)
+      grp.add(buildQuadMesh([
+        A.step.clone().setY(floorH),
+        A.step.clone().setY(stepH),
+        B.step.clone().setY(stepH),
+        B.step.clone().setY(floorH)
+      ], MATS.armorDark, "Wedge_StepRiser"));
+      // Step top facing +Y (A.step -> A.floor -> B.floor -> B.step)
+      grp.add(buildQuadMesh([
+        A.step.clone().setY(stepH),
+        A.floor.clone().setY(stepH),
+        B.floor.clone().setY(stepH),
+        B.step.clone().setY(stepH)
+      ], MATS.armor, "Wedge_StepTop"));
+    }
+
+    // 2. Inner Vertical Retaining Wall
+    grp.add(buildQuadMesh([
+      A.rim.clone().setY(floorH),
+      A.rim.clone().setY(hA),
+      B.rim.clone().setY(hB),
+      B.rim.clone().setY(floorH)
+    ], MATS.armorDark, "Corner_InnerWall"));
+
+    // 3. Top Parapet Deck Plate
+    grp.add(buildQuadMesh([
+      A.rim.clone().setY(hA),
+      A.top.clone().setY(hA),
+      B.top.clone().setY(hB),
+      B.rim.clone().setY(hB)
+    ], MATS.armor, "Corner_TopDeck"));
+
+    // 4. Outer Sloped Armored Glacis Face
+    grp.add(buildQuadMesh([
+      A.top.clone().setY(hA),
+      A.skirt.clone().setY(0),
+      B.skirt.clone().setY(0),
+      B.top.clone().setY(hB)
+    ], MATS.armor, "Corner_Glacis"));
+
+    // 5. Beveled outer parapet lip trim
+    const edgeMid = new THREE.Vector3().addVectors(A.top, B.top).multiplyScalar(0.5);
+    edgeMid.y = (hA + hB) * 0.5 - 0.025;
+    const edgeLen = A.top.distanceTo(B.top);
+    if (edgeLen > 0.12) {
+      const edgeDir = new THREE.Vector3().subVectors(B.top, A.top).normalize();
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, edgeLen), MATS.armorTrim);
+      lip.position.copy(edgeMid);
+      lip.rotation.y = Math.atan2(edgeDir.x, edgeDir.z);
+      lip.castShadow = true;
+      grp.add(lip);
+    }
+
+    // Side cheeks closing the lowered embrasure notch cleanly against shoulder wings!
+    if (isEmbrasure) {
+      for (const [pt, fullH, lowH] of [[A, defaultWallH, hA], [B, defaultWallH, hB]]) {
+        if (fullH - lowH > 0.08) {
+          const cheekLen = pt.rim.distanceTo(pt.top) + 0.12;
+          const cheekDir = new THREE.Vector3().subVectors(pt.top, pt.rim).normalize();
+          const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.14, fullH - lowH, cheekLen), MATS.armorTrim);
+          cheek.position.copy(pt.rim).addScaledVector(cheekDir, cheekLen * 0.45).setY(lowH + (fullH - lowH) * 0.5);
+          cheek.rotation.y = Math.atan2(cheekDir.x, cheekDir.z);
+          cheek.castShadow = true;
+          grp.add(cheek);
+        }
+      }
+    }
+  }
+}
+
 // ============================================================================
-// 5. ARMORED END-CAPS & CIRCULAR SANDBAGGED GUN-PIT BASTION (LEFT OF PHOTO)
+// 5. ARMORED END-CAPS & CIRCULAR SANDBAGGED GUN-PIT BASTION
 // ============================================================================
 function buildTrenchEndCap(pt, dirOutward, cfg) {
   const grp = new THREE.Group();
@@ -967,18 +1054,15 @@ function buildTrenchEndCap(pt, dirOutward, cfg) {
 
   const { wRim, wOuterTop, wSkirt, wallH, floorH } = cfg;
 
-  // Bulkhead wall closing the trench end
   const bulk = new THREE.Mesh(new THREE.BoxGeometry(wOuterTop * 2, wallH, 0.32), MATS.armorDark);
   bulk.position.set(0, wallH * 0.5, 0.16);
   bulk.castShadow = bulk.receiveShadow = true;
   grp.add(bulk);
 
-  // Armored blast door + handwheel inside cap
   const door = new THREE.Mesh(new THREE.BoxGeometry(wRim * 1.1, wallH - floorH - 0.18, 0.12), MATS.armorTrim);
   door.position.set(0, floorH + (wallH - floorH) * 0.45, 0.02);
   grp.add(door);
 
-  // Sloped rear glacis skirt
   const p0 = new THREE.Vector3(-wOuterTop, wallH, 0.32);
   const p1 = new THREE.Vector3(wOuterTop, wallH, 0.32);
   const p2 = new THREE.Vector3(wSkirt, 0, 1.35);
@@ -993,7 +1077,6 @@ function buildSandbagGunPitBastion(centerPos) {
   grp.name = "Sandbagged_Gun_Pit_Bastion";
   grp.position.copy(centerPos);
 
-  // Irregular mossy gravel base plate (matching left diorama island in photo)
   const grassRim = new THREE.Mesh(new THREE.CylinderGeometry(4.35, 4.65, 0.16, 18), MATS.grassRim);
   grassRim.position.y = 0.08;
   grassRim.receiveShadow = true;
@@ -1004,7 +1087,6 @@ function buildSandbagGunPitBastion(centerPos) {
   mudFloor.receiveShadow = true;
   grp.add(mudFloor);
 
-  // Perforated metal walkway plates inside pit
   const plate1 = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.06, 1.4), MATS.grate);
   plate1.position.set(0.85, 0.22, -0.35);
   plate1.rotation.y = 0.24;
@@ -1017,13 +1099,11 @@ function buildSandbagGunPitBastion(centerPos) {
   plate2.receiveShadow = true;
   grp.add(plate2);
 
-  // Inner armored concrete/steel casemate wall arc on upper-left sector
   const wallArc = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 3.05, 1.48, 12, 1, false, Math.PI * 0.72, Math.PI * 0.72), MATS.armor);
   wallArc.position.set(0, 0.84, 0);
   wallArc.castShadow = wallArc.receiveShadow = true;
   grp.add(wallArc);
 
-  // Layered Curved Sandbag Courses around the circular perimeter (3 courses high!)
   let seed = 91;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
@@ -1033,7 +1113,6 @@ function buildSandbagGunPitBastion(centerPos) {
     const y = 0.34 + tier * 0.31;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + tier * 0.16;
-      // Leave narrow entry gap at bottom-left + timber lintel
       if (a > 4.2 && a < 4.75 && tier > 0) continue;
       const bag = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), MATS.sandbag);
       bag.scale.set(1.38 + rnd() * 0.25, 0.54 + rnd() * 0.08, 0.85 + rnd() * 0.15);
@@ -1045,14 +1124,12 @@ function buildSandbagGunPitBastion(centerPos) {
     }
   }
 
-  // Timber breastwork beam bridging sandbag gap
   const beam = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.22, 0.24), MATS.timber);
   beam.position.set(-0.65, 1.05, -2.95);
   beam.rotation.y = 0.22;
   beam.castShadow = true;
   grp.add(beam);
 
-  // Armored Gun Casemate Shield + Twin Recoil Drums + Hatch Cupola (matching photo centerpiece!)
   const casemate = new THREE.Group();
   casemate.position.set(-0.35, 0.22, 0.25);
   casemate.rotation.y = 0.45;
@@ -1067,7 +1144,6 @@ function buildSandbagGunPitBastion(centerPos) {
   cupola.position.set(-0.32, 1.38, -0.35);
   casemate.add(cupola);
 
-  // Twin cylindrical recoil/feed drums mounted in the gun cradle
   for (let d = 0; d < 3; d++) {
     const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.44, 14), MATS.armorDark);
     drum.rotation.z = Math.PI * 0.5;
@@ -1076,13 +1152,11 @@ function buildSandbagGunPitBastion(centerPos) {
     casemate.add(drum);
   }
 
-  // Spare spoked steel wheel leaning against outer sandbags (exact photo detail!)
   const wheel = new THREE.Group();
   wheel.position.set(-1.35, 0.62, -2.85);
   wheel.rotation.x = 0.32;
   wheel.rotation.y = 0.35;
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.06, 8, 18), MATS.gunmetal);
-  wheel.add(rim);
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.06, 8, 18), MATS.gunmetal));
   for (let sp = 0; sp < 6; sp++) {
     const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.88, 6), MATS.gunmetal);
     spoke.rotation.z = (sp / 6) * Math.PI;
@@ -1094,7 +1168,97 @@ function buildSandbagGunPitBastion(centerPos) {
 }
 
 // ============================================================================
-// 6. SCENE SETUP, LIGHTING, IBL, POLYLINE SOLVER & INTERACTION
+// 6. 2D PLANAR GRAPH PLANARIZER (Auto-Splits Self-Intersecting Polylines!)
+// ============================================================================
+function segmentIntersection2D(a, b, c, d) {
+  const rx = b.x - a.x, rz = b.z - a.z;
+  const sx = d.x - c.x, sz = d.z - c.z;
+  const denom = rx * sz - rz * sx;
+  if (Math.abs(denom) < 1e-6) return null;
+  const qpx = c.x - a.x, qpz = c.z - a.z;
+  const t = (qpx * sz - qpz * sx) / denom;
+  const u = (qpx * rz - qpz * rx) / denom;
+  if (t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98) {
+    return { t, u, x: a.x + t * rx, z: a.z + t * rz };
+  }
+  return null;
+}
+
+function buildPlanarGraph(verts, closed) {
+  const n = verts.length;
+  const rawSegs = [];
+  const segCount = closed ? n : n - 1;
+  for (let i = 0; i < segCount; i++) {
+    rawSegs.push({ i0: i, i1: (i + 1) % n, splits: [0, 1] });
+  }
+
+  const nodes = verts.map((v, idx) => ({
+    id: idx,
+    pos: new THREE.Vector3(v.x, 0, v.z),
+    mode: v.mode || "auto",
+    isIntersection: false,
+    srcIdx: idx
+  }));
+
+  function getOrCreateNode(x, z) {
+    for (const nd of nodes) {
+      if (Math.hypot(nd.pos.x - x, nd.pos.z - z) < 0.35) return nd.id;
+    }
+    const id = nodes.length;
+    nodes.push({ id, pos: new THREE.Vector3(x, 0, z), mode: "auto", isIntersection: true, srcIdx: -1 });
+    return id;
+  }
+
+  // Detect ALL pairwise segment intersections and record split t values!
+  const splitNodesPerSeg = rawSegs.map((s) => [{ t: 0, nodeId: s.i0 }, { t: 1, nodeId: s.i1 }]);
+  for (let i = 0; i < rawSegs.length; i++) {
+    for (let j = i + 1; j < rawSegs.length; j++) {
+      const a = rawSegs[i], b = rawSegs[j];
+      if (a.i0 === b.i0 || a.i0 === b.i1 || a.i1 === b.i0 || a.i1 === b.i1) continue;
+      const hit = segmentIntersection2D(verts[a.i0], verts[a.i1], verts[b.i0], verts[b.i1]);
+      if (hit) {
+        const nid = getOrCreateNode(hit.x, hit.z);
+        splitNodesPerSeg[i].push({ t: hit.t, nodeId: nid });
+        splitNodesPerSeg[j].push({ t: hit.u, nodeId: nid });
+      }
+    }
+  }
+
+  // Also split if an existing vertex lies directly on a non-incident segment (T-junction)
+  for (let i = 0; i < rawSegs.length; i++) {
+    const s = rawSegs[i];
+    const p0 = verts[s.i0], p1 = verts[s.i1];
+    const vx = p1.x - p0.x, vz = p1.z - p0.z;
+    const lenSq = vx * vx + vz * vz;
+    if (lenSq < 1e-4) continue;
+    for (let k = 0; k < n; k++) {
+      if (k === s.i0 || k === s.i1) continue;
+      const t = ((verts[k].x - p0.x) * vx + (verts[k].z - p0.z) * vz) / lenSq;
+      if (t > 0.04 && t < 0.96) {
+        const px = p0.x + t * vx, pz = p0.z + t * vz;
+        if (Math.hypot(verts[k].x - px, verts[k].z - pz) < 0.45) {
+          splitNodesPerSeg[i].push({ t, nodeId: k });
+        }
+      }
+    }
+  }
+
+  const edges = [];
+  for (let i = 0; i < rawSegs.length; i++) {
+    const list = splitNodesPerSeg[i].sort((a, b) => a.t - b.t);
+    for (let k = 0; k < list.length - 1; k++) {
+      const a = list[k].nodeId, b = list[k + 1].nodeId;
+      if (a === b) continue;
+      if (nodes[a].pos.distanceTo(nodes[b].pos) < 0.25) continue;
+      edges.push({ a, b, len: nodes[a].pos.distanceTo(nodes[b].pos), setbackA: 0, setbackB: 0 });
+    }
+  }
+
+  return { nodes, edges };
+}
+
+// ============================================================================
+// 7. SCENE SETUP, LIGHTING, IBL, SOLVER & INTERACTION
 // ============================================================================
 const viewport = document.getElementById("viewport");
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -1124,7 +1288,7 @@ function buildStudioEnv(gl) {
 }
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xd9d3bf); // Warm tabletop backdrop matching reference photo
+scene.background = new THREE.Color(0xd9d3bf);
 scene.environment = buildStudioEnv(renderer);
 scene.environmentIntensity = 0.72;
 
@@ -1155,7 +1319,6 @@ const fillLight = new THREE.DirectionalLight(0xc4d8f2, 0.85);
 fillLight.position.set(-16, 14, -14);
 scene.add(fillLight);
 
-// Ground Board (Tabletop vs Battlefield Mud)
 const groundMat = new THREE.MeshStandardMaterial({ color: 0xe2dcc7, roughness: 0.86, metalness: 0.02 });
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), groundMat);
 ground.rotation.x = -Math.PI * 0.5;
@@ -1178,11 +1341,7 @@ scene.add(handlesGroup);
 const debugGroup = new THREE.Group();
 scene.add(debugGroup);
 
-// ============================================================================
-// 7. POLYLINE STATE, PRESETS & REBUILD PIPELINE
-// ============================================================================
 const PRESETS = {
-  // Matches the exact zig-zag shape in the user's reference photo!
   reference: {
     closed: false,
     gunPit: [-6.8, -1.8],
@@ -1193,9 +1352,19 @@ const PRESETS = {
       { x: -4.8, z: 10.6, mode: "auto" }
     ]
   },
+  crossroads: {
+    closed: false,
+    gunPit: [-9.0, -7.0],
+    pts: [
+      { x: -13, z: -9, mode: "auto" },
+      { x: 13, z: 9, mode: "auto" },
+      { x: 12, z: -10, mode: "auto" },
+      { x: -12, z: 10, mode: "auto" }
+    ]
+  },
   chevron: {
     closed: false,
-    gunPit: [0, 3.8],
+    gunPit: [0, 4.0],
     pts: [
       { x: -14, z: 6, mode: "auto" },
       { x: -6.5, z: -1.5, mode: "auto" },
@@ -1245,7 +1414,7 @@ let vertices = [];
 let isClosed = false;
 let gunPitPos = new THREE.Vector3(-6.8, 0, -1.8);
 let selectedIdx = 2;
-let editMode = "select"; // "select" | "add"
+let editMode = "select";
 
 const cfg = {
   wallH: 1.52,
@@ -1261,6 +1430,7 @@ const cfg = {
   showEagles: true,
   showTurrets: true,
   showGunPit: true,
+  showHandles: true,
   showDebug: false
 };
 
@@ -1276,146 +1446,160 @@ function solveAndBuildFortification() {
   clearGroup(handlesGroup);
   clearGroup(debugGroup);
 
-  const n = vertices.length;
-  if (n < 2) return;
+  if (vertices.length < 2) return;
 
-  const pts3 = vertices.map((v) => new THREE.Vector3(v.x, 0, v.z));
-  const segCount = isClosed ? n : n - 1;
-  const segDirs = [];
-  const segLens = [];
-  for (let i = 0; i < segCount; i++) {
-    const a = pts3[i];
-    const b = pts3[(i + 1) % n];
-    const d = new THREE.Vector3().subVectors(b, a);
-    const L = d.length();
-    segLens.push(L);
-    segDirs.push(L > 1e-4 ? d.divideScalar(L) : new THREE.Vector3(0, 0, 1));
+  // 1. Planarize polyline (auto-splits any intersecting segments into real crossroads nodes!)
+  const graph = buildPlanarGraph(vertices, isClosed);
+  const { nodes, edges } = graph;
+
+  // 2. Gather incident rays sorted CCW around each node
+  const nodeRays = nodes.map(() => []);
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    const dirAB = new THREE.Vector3().subVectors(nodes[e.b].pos, nodes[e.a].pos).normalize();
+    const dirBA = dirAB.clone().negate();
+    nodeRays[e.a].push({ edgeIdx: ei, isStart: true, dir: dirAB, ang: Math.atan2(-dirAB.z, dirAB.x), setback: 0 });
+    nodeRays[e.b].push({ edgeIdx: ei, isStart: false, dir: dirBA, ang: Math.atan2(-dirBA.z, dirBA.x), setback: 0 });
   }
 
-  // Compute exact setback distance at every vertex so straight walls & corner bastions NEVER overlap!
-  const setbacksIn = new Array(n).fill(0);
-  const setbacksOut = new Array(n).fill(0);
-  const cornerInfos = [];
+  for (let ni = 0; ni < nodes.length; ni++) {
+    const rays = nodeRays[ni];
+    rays.sort((r1, r2) => r1.ang - r2.ang);
+    const d = rays.length;
+    if (d < 2) continue;
 
-  for (let i = 0; i < n; i++) {
-    const hasIn = isClosed || i > 0;
-    const hasOut = isClosed || i < n - 1;
-    if (!hasIn || !hasOut) {
-      cornerInfos.push({ type: "endpoint", angleDeg: 0 });
-      continue;
-    }
-    const dIn = segDirs[(i - 1 + segCount) % segCount];
-    const dOut = segDirs[i % segCount];
-    const dot = THREE.MathUtils.clamp(dIn.dot(dOut), -0.97, 0.9999);
-    const turnRad = Math.acos(dot);
-    const halfTurn = turnRad * 0.5;
-    const angleDeg = Math.round(THREE.MathUtils.radToDeg(turnRad));
-
-    if (turnRad < 0.12) {
-      setbacksIn[i] = 0.04;
-      setbacksOut[i] = 0.04;
-      cornerInfos.push({ type: "straight", angleDeg });
-    } else {
-      const s = cfg.wSkirt * Math.tan(halfTurn) + 1.05;
-      setbacksIn[i] = s;
-      setbacksOut[i] = s;
-      cornerInfos.push({ type: "corner", angleDeg, dIn, dOut, halfTurn });
+    // For every adjacent CCW wedge with delta <= 185 deg, compute needed setback so walls/skirts never overlap!
+    for (let k = 0; k < d; k++) {
+      const rA = rays[k], rB = rays[(k + 1) % d];
+      let delta = rB.ang - rA.ang;
+      if (delta <= 0) delta += Math.PI * 2;
+      if (delta < Math.PI - 0.10) {
+        const cotH = 1 / Math.max(0.22, Math.tan(delta * 0.5));
+        const req = cfg.wSkirt * cotH + (d >= 3 ? 0.55 : 0.75);
+        rA.setback = Math.max(rA.setback, req);
+        rB.setback = Math.max(rB.setback, req);
+      } else if (d === 2 && Math.abs(delta - Math.PI) > 0.10) {
+        // Exterior prow wedge needs space for angled shoulders
+        rA.setback = Math.max(rA.setback, 1.35);
+        rB.setback = Math.max(rB.setback, 1.35);
+      }
     }
   }
 
-  // Clamp setbacks so adjacent vertices never eat more than 92% of any segment
-  for (let i = 0; i < segCount; i++) {
-    const j = (i + 1) % n;
-    const L = segLens[i];
-    const sum = setbacksOut[i] + setbacksIn[j];
-    if (sum > L * 0.92 && sum > 1e-5) {
-      const scale = (L * 0.92) / sum;
-      setbacksOut[i] *= scale;
-      setbacksIn[j] *= scale;
+  // Write setbacks back to edges & clamp so adjacent junctions never exceed 92% of edge length
+  for (let ni = 0; ni < nodes.length; ni++) {
+    for (const r of nodeRays[ni]) {
+      if (r.isStart) edges[r.edgeIdx].setbackA = r.setback;
+      else edges[r.edgeIdx].setbackB = r.setback;
+    }
+  }
+  for (const e of edges) {
+    const sum = e.setbackA + e.setbackB;
+    if (sum > e.len * 0.90 && sum > 1e-5) {
+      const scale = (e.len * 0.90) / sum;
+      e.setbackA *= scale;
+      e.setbackB *= scale;
+    }
+  }
+  for (let ni = 0; ni < nodes.length; ni++) {
+    for (const r of nodeRays[ni]) {
+      r.setback = r.isStart ? edges[r.edgeIdx].setbackA : edges[r.edgeIdx].setbackB;
     }
   }
 
-  // 1. Build Straight Modular Trench Segments between trimmed anchors!
-  for (let i = 0; i < segCount; i++) {
-    const j = (i + 1) % n;
-    if (segLens[i] < 0.25) continue;
-    const aTrim = pts3[i].clone().addScaledVector(segDirs[i], setbacksOut[i]);
-    const bTrim = pts3[j].clone().addScaledVector(segDirs[i], -setbacksIn[j]);
+  // 3. Build Straight Trench Runs
+  for (const e of edges) {
+    const pA = nodes[e.a].pos, pB = nodes[e.b].pos;
+    const dir = new THREE.Vector3().subVectors(pB, pA).normalize();
+    const aTrim = pA.clone().addScaledVector(dir, e.setbackA);
+    const bTrim = pB.clone().addScaledVector(dir, -e.setbackB);
     if (aTrim.distanceTo(bTrim) > 0.15) {
       fortGroup.add(buildStraightTrenchRun(aTrim, bTrim, cfg));
     }
   }
 
-  // 2. Build Exact Corner Bastion Meshes & Armored End-Caps!
-  for (let i = 0; i < n; i++) {
-    const info = cornerInfos[i];
-    if (info.type === "endpoint") {
-      if (i === 0) {
-        fortGroup.add(buildTrenchEndCap(pts3[0], segDirs[0].clone().negate(), cfg));
-      } else {
-        fortGroup.add(buildTrenchEndCap(pts3[n - 1], segDirs[segCount - 1], cfg));
+  // 4. Build Every Planar Node (End-Caps, Degree-2 Mitered Corner Bastions, Degree-3+ Crossroads!)
+  const nodeSummaries = [];
+  for (let ni = 0; ni < nodes.length; ni++) {
+    const nd = nodes[ni];
+    const rays = nodeRays[ni];
+    if (rays.length === 1) {
+      fortGroup.add(buildTrenchEndCap(nd.pos, rays[0].dir.clone().negate(), cfg));
+      nodeSummaries.push({ node: nd, type: "endpoint", deg: 1, angleDeg: 0 });
+    } else if (rays.length >= 2) {
+      let straight = false;
+      let angleDeg = 0;
+      if (rays.length === 2) {
+        const turnRad = Math.acos(THREE.MathUtils.clamp(-rays[0].dir.dot(rays[1].dir), -1, 1));
+        angleDeg = Math.round(THREE.MathUtils.radToDeg(turnRad));
+        if (turnRad < 0.10) straight = true;
       }
-    } else if (info.type === "corner") {
-      const dIn = info.dIn;
-      const dOut = info.dOut;
-      const aIn = pts3[i].clone().addScaledVector(dIn, -setbacksIn[i]);
-      const aOut = pts3[i].clone().addScaledVector(dOut, setbacksOut[i]);
-      fortGroup.add(
-        buildCornerBastion(
-          pts3[i], aIn, aOut, dIn, dOut,
-          vertices[i].mode, cfg,
-          cfg.showDebug ? debugGroup : null
-        )
-      );
+      if (!straight) {
+        fortGroup.add(buildPlanarJunction(nd, rays, cfg, cfg.showDebug ? debugGroup : null));
+      }
+      nodeSummaries.push({
+        node: nd,
+        type: rays.length >= 3 ? "cross" : (straight ? "straight" : "corner"),
+        deg: rays.length,
+        angleDeg
+      });
     }
   }
 
-  // 3. Sandbagged Artillery/Gun-Pit Bastion (from reference photo left side!)
+  // 5. Sandbagged Artillery Pit
   if (cfg.showGunPit) {
     fortGroup.add(buildSandbagGunPitBastion(gunPitPos));
   }
 
-  // 4. Interactive Vertex Handles (invisible in exported GLB because in separate handlesGroup!)
-  const handleGeo = new THREE.CylinderGeometry(0.36, 0.42, 0.28, 12);
-  for (let i = 0; i < n; i++) {
-    const isSel = i === selectedIdx;
-    const mat = new THREE.MeshBasicMaterial({ color: isSel ? 0xffb340 : 0x54c6ff });
-    const h = new THREE.Mesh(handleGeo, mat);
-    h.position.set(vertices[i].x, cfg.wallH + 0.45, vertices[i].z);
-    h.userData = { vertexIndex: i };
-    handlesGroup.add(h);
-  }
-  if (cfg.showGunPit) {
-    const gh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.45, 0.50, 0.30, 12),
-      new THREE.MeshBasicMaterial({ color: 0x62e39a })
-    );
-    gh.position.set(gunPitPos.x, 1.85, gunPitPos.z);
-    gh.userData = { gunPitHandle: true };
-    handlesGroup.add(gh);
+  // 6. Clean Elevated Pin-Handles (never sitting on top of turrets!)
+  if (cfg.showHandles) {
+    const ringGeo = new THREE.TorusGeometry(0.32, 0.055, 8, 18);
+    ringGeo.rotateX(Math.PI * 0.5);
+    const stemGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.35, 6);
+    for (let i = 0; i < vertices.length; i++) {
+      const isSel = i === selectedIdx;
+      const mat = new THREE.MeshBasicMaterial({ color: isSel ? 0xffb340 : 0x54c6ff });
+      const pin = new THREE.Group();
+      pin.position.set(vertices[i].x, cfg.wallH + 1.35, vertices[i].z);
+      const ring = new THREE.Mesh(ringGeo, mat);
+      const stem = new THREE.Mesh(stemGeo, mat);
+      stem.position.y = -0.68;
+      pin.add(ring, stem);
+      ring.userData = { vertexIndex: i };
+      stem.userData = { vertexIndex: i };
+      handlesGroup.add(pin);
+    }
+    if (cfg.showGunPit) {
+      const gRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x62e39a }));
+      gRing.position.set(gunPitPos.x, 2.35, gunPitPos.z);
+      gRing.userData = { gunPitHandle: true };
+      handlesGroup.add(gRing);
+    }
   }
 
-  refreshOutlinerUI(cornerInfos);
+  refreshOutlinerUI(nodeSummaries, edges.length);
 }
 
-function refreshOutlinerUI(cornerInfos) {
+function refreshOutlinerUI(nodeSummaries, edgeCount) {
   const list = document.getElementById("vertexList");
   list.innerHTML = "";
   let turretCount = 0;
   let cornerCount = 0;
+  let crossCount = 0;
+
+  fortGroup.traverse((o) => { if (o.name === "Twin_Autocannon_Emplacement") turretCount++; });
+
+  for (const ns of nodeSummaries) {
+    if (ns.type === "corner") cornerCount++;
+    if (ns.type === "cross") crossCount++;
+  }
 
   vertices.forEach((v, idx) => {
-    const info = cornerInfos[idx] || { type: "endpoint", angleDeg: 0 };
-    const isEndpoint = info.type === "endpoint";
-    const hasTurret = !isEndpoint && info.type === "corner" && cfg.showTurrets &&
-      (v.mode === "flak" || (v.mode === "auto" && info.angleDeg >= 34));
-    if (info.type === "corner") cornerCount++;
-    if (hasTurret) turretCount++;
-
+    const ns = nodeSummaries.find((s) => s.node.srcIdx === idx) || { type: "endpoint", angleDeg: 0 };
     const row = document.createElement("div");
     row.className = "v-row" + (idx === selectedIdx ? " selected" : "");
-    const tagCls = isEndpoint ? "cap" : hasTurret ? "turret" : "";
-    const tagTxt = isEndpoint ? "ENDCAP" : hasTurret ? `${info.angleDeg}° FLAK` : `${info.angleDeg}° BASTION`;
+    const tagCls = ns.type === "endpoint" ? "cap" : ns.type === "cross" ? "cross" : (v.mode === "flak" || (v.mode === "auto" && ns.angleDeg >= 34)) ? "turret" : "";
+    const tagTxt = ns.type === "endpoint" ? "ENDCAP" : ns.type === "cross" ? `${ns.deg}-WAY` : `${ns.angleDeg}° BASTION`;
     row.innerHTML = `<span><b>V${idx + 1}</b> (${v.x.toFixed(1)}, ${v.z.toFixed(1)})</span><span class="v-tag ${tagCls}">${tagTxt}</span>`;
     row.addEventListener("click", () => {
       selectedIdx = idx;
@@ -1424,19 +1608,28 @@ function refreshOutlinerUI(cornerInfos) {
     list.appendChild(row);
   });
 
+  // Also list auto-detected intersection crossroads!
+  nodeSummaries.filter((s) => s.node.isIntersection).forEach((ns, k) => {
+    const row = document.createElement("div");
+    row.className = "v-row";
+    row.innerHTML = `<span><b>X${k + 1}</b> (${ns.node.pos.x.toFixed(1)}, ${ns.node.pos.z.toFixed(1)})</span><span class="v-tag cross">${ns.deg}-WAY CROSS</span>`;
+    list.appendChild(row);
+  });
+
   const sel = vertices[selectedIdx];
-  const selInfo = cornerInfos[selectedIdx];
+  const selSummary = nodeSummaries.find((s) => s.node.srcIdx === selectedIdx);
   const infoEl = document.getElementById("vertexInfo");
   const modeSel = document.getElementById("cornerModeSelect");
-  if (sel && selInfo) {
-    infoEl.textContent = selInfo.type === "endpoint"
+  if (sel && selSummary) {
+    infoEl.textContent = selSummary.type === "endpoint"
       ? `V${selectedIdx + 1} — Open Trench End-Cap`
-      : `V${selectedIdx + 1} — ${selInfo.angleDeg}° Corner Junction`;
+      : selSummary.type === "cross"
+      ? `V${selectedIdx + 1} — ${selSummary.deg}-Way Intersection Hub`
+      : `V${selectedIdx + 1} — ${selSummary.angleDeg}° Corner Junction`;
     modeSel.value = sel.mode;
-    modeSel.disabled = selInfo.type === "endpoint";
+    modeSel.disabled = selSummary.type === "endpoint";
   }
 
-  // Stats
   let meshes = 0, tris = 0;
   fortGroup.traverse((o) => {
     if (!o.isMesh || !o.geometry) return;
@@ -1451,11 +1644,11 @@ function refreshOutlinerUI(cornerInfos) {
   }
   document.getElementById("statsGrid").innerHTML = `
     <div>Trench Length: <b>${totalLen.toFixed(1)} m</b></div>
-    <div>Corners Placed: <b>${cornerCount}</b></div>
+    <div>Corners / Cross: <b>${cornerCount} / ${crossCount}</b></div>
     <div>Flak Turrets: <b>${turretCount}</b></div>
     <div>Mesh Parts: <b>${meshes}</b></div>
     <div>Triangles: <b>${Math.round(tris).toLocaleString()}</b></div>
-    <div>Topology: <b>${isClosed ? "Closed" : "Open"}</b></div>
+    <div>Segments: <b>${edgeCount} (${isClosed ? "Closed" : "Open"})</b></div>
   `;
 }
 
@@ -1479,7 +1672,7 @@ function loadPreset(name) {
 const raycaster = new THREE.Raycaster();
 const ptr = new THREE.Vector2();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-let dragging = null; // { type: "vertex", index } | { type: "gunpit" }
+let dragging = null;
 
 function updatePtr(e) {
   ptr.x = (e.clientX / window.innerWidth) * 2 - 1;
@@ -1491,7 +1684,7 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   updatePtr(e);
   raycaster.setFromCamera(ptr, camera);
 
-  const hits = raycaster.intersectObjects(handlesGroup.children, false);
+  const hits = raycaster.intersectObjects(handlesGroup.children, true);
   if (hits.length > 0) {
     const ud = hits[0].object.userData;
     orbit.enabled = false;
@@ -1546,7 +1739,6 @@ window.addEventListener("pointerup", () => {
   }
 });
 
-// UI Wiring
 document.getElementById("topBar").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-preset]");
   if (b) loadPreset(b.dataset.preset);
@@ -1617,6 +1809,7 @@ bindCheck("chkWire", "showWire");
 bindCheck("chkEagles", "showEagles");
 bindCheck("chkTurrets", "showTurrets");
 bindCheck("chkGunPit", "showGunPit");
+bindCheck("chkHandles", "showHandles");
 bindCheck("chkDebug", "showDebug");
 
 document.getElementById("envTableBtn").addEventListener("click", () => {
@@ -1660,7 +1853,6 @@ window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// Initialize with Reference Photo Layout!
 loadPreset("reference");
 
 function animate() {

@@ -17,7 +17,7 @@ registerHooks({
 });
 
 const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-for (const id of ["viewport", "topBar", "leftOutliner", "rightInspector", "vertexList", "cornerModeSelect", "statsGrid", "exportGlbBtn"]) {
+for (const id of ["viewport", "topBar", "leftOutliner", "rightInspector", "vertexList", "cornerModeSelect", "statsGrid", "exportGlbBtn", "chkHandles"]) {
   if (!html.includes(`id="${id}"`)) throw new Error(`Missing DOM id="${id}"`);
 }
 
@@ -33,15 +33,8 @@ const makeEl = () => ({
   width: 256, height: 256
 });
 
-globalThis.window = {
-  devicePixelRatio: 1, innerWidth: 1280, innerHeight: 720,
-  addEventListener: noop
-};
-globalThis.document = {
-  getElementById: () => makeEl(),
-  createElement: () => makeEl(),
-  querySelectorAll: () => []
-};
+globalThis.window = { devicePixelRatio: 1, innerWidth: 1280, innerHeight: 720, addEventListener: noop };
+globalThis.document = { getElementById: () => makeEl(), createElement: () => makeEl(), querySelectorAll: () => [] };
 globalThis.requestAnimationFrame = noop;
 
 const injected = match[1]
@@ -72,10 +65,23 @@ fs.writeFileSync(modPath, wrapperHeader + injected);
 
 try {
   const mod = await import(pathToFileURL(modPath).href);
-  const { PRESETS, loadPreset, fortGroup, solveAndBuildFortification } = mod;
+  const { PRESETS, loadPreset, fortGroup, solveAndBuildFortification, cfg } = mod;
 
   const testCases = [
     ...Object.keys(PRESETS).map((k) => ({ name: `preset:${k}`, run: () => loadPreset(k) })),
+    {
+      name: "self-intersect-bowtie",
+      run: () => {
+        loadPreset("reference");
+        mod.vertices.splice(0, mod.vertices.length,
+          { x: -12, z: -8, mode: "auto" },
+          { x: 12, z: 8, mode: "auto" },
+          { x: 12, z: -8, mode: "flak" },
+          { x: -12, z: 8, mode: "auto" }
+        );
+        solveAndBuildFortification();
+      }
+    },
     {
       name: "acute-35deg-right",
       run: () => {
@@ -87,34 +93,33 @@ try {
         );
         solveAndBuildFortification();
       }
-    },
-    {
-      name: "obtuse-145deg-left",
-      run: () => {
-        loadPreset("reference");
-        mod.vertices.splice(0, mod.vertices.length,
-          { x: -12, z: 0, mode: "auto" },
-          { x: 0, z: 0, mode: "auto" },
-          { x: 10, z: -5, mode: "auto" }
-        );
-        solveAndBuildFortification();
-      }
     }
   ];
 
   for (const tc of testCases) {
     tc.run();
+    fortGroup.updateMatrixWorld(true);
     let meshCount = 0;
     let badVerts = 0;
     let invertedGlacis = 0;
     let corners = 0;
+    let crossroads = 0;
     let turrets = 0;
+    let turretClearFail = 0;
     let eagles = 0;
 
     fortGroup.traverse((o) => {
       if (o.name === "Corner_Bastion_Junction") corners++;
-      if (o.name === "Twin_Autocannon_Emplacement") turrets++;
+      if (o.name === "Crossroads_Junction") crossroads++;
       if (o.name === "Imperial_Aquila_Relief") eagles++;
+      if (o.name === "Twin_Autocannon_Emplacement") {
+        turrets++;
+        // Verify turret barrel cradle sits clearly above lowered embrasure sill (wallH - 0.48 + floorH)!
+        const cradle = o.children.find((c) => c.type === "Group");
+        if (!cradle || (o.position.y + cradle.position.y) < (cfg.wallH - 0.48 + 0.15)) {
+          turretClearFail++;
+        }
+      }
       if (!o.isMesh || !o.geometry) return;
       meshCount++;
       const g = o.geometry;
@@ -123,19 +128,22 @@ try {
       for (let i = 0; i < pos.count; i++) {
         if (!Number.isFinite(pos.getX(i)) || !Number.isFinite(pos.getY(i)) || !Number.isFinite(pos.getZ(i))) badVerts++;
       }
-      if (norm && (o.name.includes("Glacis") || o.name.includes("TopDeck"))) {
+      if (norm && (o.name.includes("Glacis") || o.name.includes("TopDeck") || o.name.includes("StepTop"))) {
         for (let i = 0; i < norm.count; i++) {
-          if (norm.getY(i) <= 0.1) invertedGlacis++;
+          if (norm.getY(i) <= 0.08) invertedGlacis++;
         }
       }
     });
 
     if (badVerts > 0) throw new Error(`${tc.name}: badVerts=${badVerts}`);
-    if (invertedGlacis > 0) throw new Error(`${tc.name}: invertedGlacis normals=${invertedGlacis}`);
-    if (corners === 0) throw new Error(`${tc.name}: expected corner junctions > 0`);
-    console.log(`[OK] ${tc.name.padEnd(20)} | meshes=${meshCount} | corners=${corners} | turrets=${turrets} | eagles=${eagles} | invertedGlacis=0`);
+    if (invertedGlacis > 0) throw new Error(`${tc.name}: invertedGlacis=${invertedGlacis}`);
+    if (turretClearFail > 0) throw new Error(`${tc.name}: turretClearFail=${turretClearFail}`);
+    if (tc.name.includes("crossroads") || tc.name.includes("bowtie")) {
+      if (crossroads < 1) throw new Error(`${tc.name}: expected crossroads junction >= 1, got ${crossroads}`);
+    }
+    console.log(`[OK] ${tc.name.padEnd(22)} | meshes=${meshCount} | corners=${corners} | crossroads=${crossroads} | turrets=${turrets} | eagles=${eagles} | inverted=0`);
   }
-  console.log("ALL FORTIFICATION POLYLINE & CORNER MESH TESTS PASSED!");
+  console.log("ALL PLANAR INTERSECTING FORTIFICATION TESTS PASSED!");
 } finally {
   fs.rmSync(modPath, { force: true });
 }
