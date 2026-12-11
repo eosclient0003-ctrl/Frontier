@@ -17,7 +17,12 @@ registerHooks({
 });
 
 const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-for (const id of ["viewport", "topBar", "leftOutliner", "rightInspector", "vertexList", "bunkerList", "bunkerAddBtns", "cornerModeSelect", "statsGrid", "exportGlbBtn", "chkHandles"]) {
+for (const id of [
+  "viewport", "topBar", "leftOutliner", "rightInspector",
+  "vertexList", "bunkerList", "bunkerAddBtns", "cornerModeSelect",
+  "wallSystemSelect", "pathModeBtns", "gateStyleSelect", "rngGateOpen", "rngCitadelH",
+  "statsGrid", "exportGlbBtn", "chkHandles"
+]) {
   if (!html.includes(`id="${id}"`)) throw new Error(`Missing DOM id="${id}"`);
 }
 
@@ -29,7 +34,12 @@ const makeEl = () => ({
   style: {}, classList: { toggle: noop, add: noop, remove: noop },
   addEventListener: noop, querySelectorAll: () => [],
   appendChild: noop, innerHTML: "", textContent: "", value: "1.10", disabled: false,
-  getContext: () => ({ fillRect: noop, clearRect: noop, fillText: noop, beginPath: noop, arc: noop, fill: noop, moveTo: noop, lineTo: noop, stroke: noop, fillStyle: "", strokeStyle: "", lineWidth: 1, font: "", textAlign: "", textBaseline: "" }),
+  getContext: () => ({
+    fillRect: noop, clearRect: noop, strokeRect: noop, fillText: noop,
+    beginPath: noop, arc: noop, fill: noop, moveTo: noop, lineTo: noop, stroke: noop,
+    save: noop, restore: noop, translate: noop, rotate: noop,
+    fillStyle: "", strokeStyle: "", lineWidth: 1, font: "", textAlign: "", textBaseline: ""
+  }),
   width: 256, height: 256
 });
 
@@ -93,6 +103,39 @@ try {
         );
         solveAndBuildFortification();
       }
+    },
+    {
+      name: "fortress-spline-twintower",
+      run: () => {
+        loadPreset("citadel");
+        cfg.wallSystem = "fortress";
+        cfg.pathMode = "spline";
+        cfg.gateStyle = "twin_tower";
+        cfg.gateOpen = 45;
+        solveAndBuildFortification();
+      }
+    },
+    {
+      name: "fortress-polyline-gantry",
+      run: () => {
+        loadPreset("citadel");
+        cfg.wallSystem = "fortress";
+        cfg.pathMode = "polyline";
+        cfg.gateStyle = "gantry_arch";
+        cfg.gateOpen = 60;
+        solveAndBuildFortification();
+      }
+    },
+    {
+      name: "fortress-spline-slopedwing",
+      run: () => {
+        loadPreset("citadel");
+        cfg.wallSystem = "fortress";
+        cfg.pathMode = "spline";
+        cfg.gateStyle = "sloped_wing";
+        cfg.gateOpen = 80;
+        solveAndBuildFortification();
+      }
     }
   ];
 
@@ -111,11 +154,17 @@ try {
     let skulls = 0;
     let radar = 0;
     let quadTurret = 0;
+    let wallRuns = 0;
+    let watchtowers = 0;
+    let gatehouses = 0;
 
     fortGroup.traverse((o) => {
       if (o.name === "Corner_Bastion_Junction") corners++;
       if (o.name === "Crossroads_Junction") crossroads++;
       if (o.name === "Imperial_Aquila_Relief") eagles++;
+      if (o.name === "Fortress_Wall_Segment") wallRuns++;
+      if (o.name === "Fortress_Watchtower") watchtowers++;
+      if (o.name === "Fortress_Blast_Gatehouse") gatehouses++;
       if (["Tiered_Pillbox_Bunker", "Buttressed_Bunker", "AA_Radar_Emplacement", "Infantry_Command_Bunker"].includes(o.name)) {
         bunkersFound.add(o.name);
       }
@@ -124,7 +173,6 @@ try {
       if (o.name === "Twin_Linked_Quad_Turret") quadTurret++;
       if (o.name === "Twin_Autocannon_Emplacement") {
         turrets++;
-        // Verify turret barrel cradle sits clearly above lowered embrasure sill (wallH - 0.48 + floorH)!
         const cradle = o.children.find((c) => c.type === "Group");
         if (!cradle || (o.position.y + cradle.position.y) < (cfg.wallH - 0.48 + 0.15)) {
           turretClearFail++;
@@ -156,7 +204,12 @@ try {
         throw new Error(`fortress missing bunkers/details: bunkers=${[...bunkersFound].join(",")}, skulls=${skulls}, radar=${radar}, quad=${quadTurret}`);
       }
     }
-    console.log(`[OK] ${tc.name.padEnd(22)} | meshes=${meshCount} | corners=${corners} | cross=${crossroads} | bunkers=${bunkersFound.size} | turrets=${turrets} | eagles=${eagles} | inverted=0`);
+    if (tc.name === "preset:citadel" || tc.name.startsWith("fortress-")) {
+      if (wallRuns < 4 || watchtowers < 2 || gatehouses !== 1) {
+        throw new Error(`${tc.name}: missing citadel structures (walls=${wallRuns}, towers=${watchtowers}, gates=${gatehouses})`);
+      }
+    }
+    console.log(`[OK] ${tc.name.padEnd(28)} | meshes=${meshCount} | walls=${wallRuns} | towers=${watchtowers} | gates=${gatehouses} | bunkers=${bunkersFound.size} | inverted=0`);
   }
   console.log("ALL PLANAR INTERSECTING FORTIFICATION TESTS PASSED!");
 } finally {

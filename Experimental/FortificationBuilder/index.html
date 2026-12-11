@@ -150,7 +150,8 @@
 
 <div class="panel" id="topBar">
   <button class="pill" data-preset="reference">Reference Zig-Zag</button>
-  <button class="pill active" data-preset="fortress">Bunker Fortress (All 4)</button>
+  <button class="pill" data-preset="fortress">Bunker Fortress (All 4)</button>
+  <button class="pill active" data-preset="citadel">Spline Citadel Wall + Gate</button>
   <button class="pill" data-preset="crossroads">Crossroads X</button>
   <button class="pill" data-preset="chevron">Salient Chevron</button>
   <button class="pill" data-preset="bastionBox">Bastion Perimeter</button>
@@ -211,6 +212,33 @@
 <div class="panel" id="rightInspector">
   <div class="h1">Architecture &amp; Surface</div>
   <div class="sub">Adjust dimensions, detail assemblies, and diorama ground style.</div>
+
+  <div class="sec">Wall System &amp; Spline Curve</div>
+  <label style="display:block;font-size:11px;color:var(--dim);margin-bottom:6px;">
+    Fortification Wall Type:
+    <select id="wallSystemSelect">
+      <option value="trench">Imperial Trench Line</option>
+      <option value="fortress">Fortress Perimeter Wall + Gatehouse</option>
+      <option value="hybrid">Citadel Wall + Front Trench</option>
+    </select>
+  </label>
+  <div class="btn-grid-2" id="pathModeBtns" style="margin-bottom:6px;">
+    <button class="btn active" data-path="polyline">Sharp Polyline</button>
+    <button class="btn" data-path="spline">Smooth Spline</button>
+  </div>
+  <label style="display:block;font-size:11px;color:var(--dim);margin-bottom:6px;">
+    Gatehouse Style ("0 1" Portal):
+    <select id="gateStyleSelect">
+      <option value="twin_tower">Twin-Tower Command Gate</option>
+      <option value="gantry_arch">Heavy Gantry-Arch Gate</option>
+      <option value="sloped_wing">Sloped-Wing Gatehouse</option>
+      <option value="none">No Gatehouse</option>
+    </select>
+  </label>
+  <div class="slider-row"><span>Blast Gate Open</span><b id="valGateOpen">0%</b></div>
+  <input type="range" id="rngGateOpen" min="0" max="100" step="2" value="0" />
+  <div class="slider-row"><span>Fortress Wall Height</span><b id="valCitadelH">3.80 m</b></div>
+  <input type="range" id="rngCitadelH" min="2.60" max="5.40" step="0.10" value="3.80" />
 
   <div class="sec">Trench Dimensions</div>
   <div class="slider-row"><span>Wall Height</span><b id="valHeight">1.52 m</b></div>
@@ -1722,6 +1750,390 @@ function createBunkerMesh(type) {
 }
 
 // ============================================================================
+// 5C. BRUTALIST FORTRESS PERIMETER WALL, WATCHTOWERS & "0 1" BLAST GATEHOUSES
+// ============================================================================
+function makeDoorDigitMat(digit) {
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 256;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#484e56";
+  ctx.fillRect(0, 0, 128, 256);
+  ctx.strokeStyle = "#2b2f35";
+  ctx.lineWidth = 6;
+  for (let y = 16; y < 256; y += 32) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(128, y); ctx.stroke();
+  }
+  ctx.fillStyle = "#e0e4e8";
+  ctx.font = "bold 116px monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(digit, 64, 134);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72, metalness: 0.35 });
+}
+const door0Mat = makeDoorDigitMat("0");
+const door1Mat = makeDoorDigitMat("1");
+
+/**
+ * Builds a watertight mitered prism strip along segment pA -> pB with exact end miter vectors mA, mB
+ * (guarantees zero pie-slice gaps on curved splines AND zero overlap on bends!).
+ */
+function buildMiteredLayer(grp, pA, mA, pB, mB, wBotA, wTopA, wBotB, wTopB, yBot, yTop, mat, name) {
+  // mA, mB point to the RIGHT side of segment direction (normalized & scaled by secant at corners)
+  const aBL = pA.clone().addScaledVector(mA, -wBotA).setY(yBot);
+  const aBR = pA.clone().addScaledVector(mA, wBotA).setY(yBot);
+  const aTL = pA.clone().addScaledVector(mA, -wTopA).setY(yTop);
+  const aTR = pA.clone().addScaledVector(mA, wTopA).setY(yTop);
+
+  const bBL = pB.clone().addScaledVector(mB, -wBotB).setY(yBot);
+  const bBR = pB.clone().addScaledVector(mB, wBotB).setY(yBot);
+  const bTL = pB.clone().addScaledVector(mB, -wTopB).setY(yTop);
+  const bTR = pB.clone().addScaledVector(mB, wTopB).setY(yTop);
+
+  // Top face (+Y): [aTL, bTL, bTR, aTR] -> (aTL->bTL = +fwd) x (aTL->aTR = +right) -> check:
+  // If fwd = -Z, right = +X: (-Z) x (+X) = -Y! Wait: (+X) x (-Z) = +Y! So [aTL, aTR, bTR, bTL]!
+  grp.add(buildQuadMesh([aTL, aTR, bTR, bTL], mat, `${name}_Top`));
+  // Right flank (+m, outward right): [aTR, aBR, bBR, bTR] -> (down) x (+fwd) = (-Y) x (-Z) = +X (OUTWARD +right!)
+  grp.add(buildQuadMesh([aTR, aBR, bBR, bTR], mat, `${name}_R`));
+  // Left flank (-m, outward left): [bTL, bBL, aBL, aTL] -> (down) x (-fwd) = (-Y) x (+Z) = -X (OUTWARD -right!)
+  grp.add(buildQuadMesh([bTL, bBL, aBL, aTL], mat, `${name}_L`));
+}
+
+/**
+ * Brutalist Fortress Wall Segment between pA and pB with mitered cross-sections mA, mB.
+ * Matches concept sheet: heavy plinth, sloped lower batter, recessed curtain bays, triple hydraulic rams,
+ * corbelled overhanging upper parapet walk, merlon battlements, and rooftop comms boxes.
+ */
+function buildFortressWallRun(pA, mA, pB, mB, wallH, isSlopedWing = false, wingSlopeDir = 1) {
+  const grp = new THREE.Group();
+  grp.name = "Fortress_Wall_Segment";
+
+  const len = pA.distanceTo(pB);
+  if (len < 0.15) return grp;
+  const dir = new THREE.Vector3().subVectors(pB, pA).divideScalar(len);
+
+  const hA = isSlopedWing ? (wingSlopeDir > 0 ? wallH : wallH * 0.42) : wallH;
+  const hB = isSlopedWing ? (wingSlopeDir > 0 ? wallH * 0.42 : wallH) : wallH;
+
+  // 1. Thick Foundation Plinth & Lower Sloped Armor Batter
+  buildMiteredLayer(grp, pA, mA, pB, mB, 1.38, 1.34, 1.38, 1.34, 0, 0.42, MATS.armorDark, "WallPlinth");
+  buildMiteredLayer(grp, pA, mA, pB, mB, 1.32, 0.94, 1.32, 0.94, 0.42, Math.min(hA, hB) * 0.34, MATS.armor, "WallBatter");
+
+  // 2. Main Recessed Curtain Wall Core
+  buildMiteredLayer(grp, pA, mA, pB, mB, 0.88, 0.84, 0.88, 0.84, 0.42, hA - 0.56, MATS.armorDark, "WallCore");
+  // Fix sloped curtain top height precisely if sloped wing
+  if (isSlopedWing) {
+    grp.remove(grp.children[grp.children.length - 1]);
+    grp.remove(grp.children[grp.children.length - 1]);
+    grp.remove(grp.children[grp.children.length - 1]);
+    const yTopA = hA - 0.50, yTopB = hB - 0.50;
+    const aBL = pA.clone().addScaledVector(mA, -0.88).setY(0.42), aBR = pA.clone().addScaledVector(mA, 0.88).setY(0.42);
+    const aTL = pA.clone().addScaledVector(mA, -0.84).setY(yTopA), aTR = pA.clone().addScaledVector(mA, 0.84).setY(yTopA);
+    const bBL = pB.clone().addScaledVector(mB, -0.88).setY(0.42), bBR = pB.clone().addScaledVector(mB, 0.88).setY(0.42);
+    const bTL = pB.clone().addScaledVector(mB, -0.84).setY(yTopB), bTR = pB.clone().addScaledVector(mB, 0.84).setY(yTopB);
+    grp.add(buildQuadMesh([aTL, aTR, bTR, bTL], MATS.armorDark, "WallCore_Top"));
+    grp.add(buildQuadMesh([aTR, aBR, bBR, bTR], MATS.armorDark, "WallCore_R"));
+    grp.add(buildQuadMesh([bTL, bBL, aBL, aTL], MATS.armorDark, "WallCore_L"));
+  }
+
+  // 3. Cantilevered Overhanging Upper Battlement Parapet Cornice
+  if (!isSlopedWing) {
+    buildMiteredLayer(grp, pA, mA, pB, mB, 0.88, 1.24, 0.88, 1.24, wallH - 0.56, wallH - 0.24, MATS.armor, "WallOverhang");
+    buildMiteredLayer(grp, pA, mA, pB, mB, 1.24, 1.24, 1.24, 1.24, wallH - 0.24, wallH, MATS.armorTrim, "WallParapet");
+  }
+
+  // 4. Repeating Brutalist Buttress Piers, Triple Base Hydraulic Cylinders, Corbels & Merlons!
+  const baySpan = 3.2;
+  const bays = Math.max(1, Math.round(len / baySpan));
+  const yaw = Math.atan2(dir.x, dir.z);
+
+  for (let i = 0; i < bays; i++) {
+    const t = (i + 0.5) / bays;
+    const hLocal = THREE.MathUtils.lerp(hA, hB, t);
+    const bayPos = new THREE.Vector3().lerpVectors(pA, pB, t);
+    const bayGrp = new THREE.Group();
+    bayGrp.position.copy(bayPos);
+    bayGrp.rotation.y = yaw;
+    grp.add(bayGrp);
+
+    // Recessed armored horizontal ribbed bay panels + upper firing/ventilation slits
+    for (const s of [-1, 1]) {
+      const ribBox = new THREE.Mesh(new THREE.BoxGeometry(0.14, hLocal * 0.38, (len / bays) * 0.62), MATS.armor);
+      ribBox.position.set(s * 0.90, hLocal * 0.48, 0);
+      ribBox.castShadow = ribBox.receiveShadow = true;
+      bayGrp.add(ribBox);
+
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.16, (len / bays) * 0.54), MATS.shadowRecess);
+      slit.position.set(s * 0.88, hLocal * 0.74, 0);
+      bayGrp.add(slit);
+
+      // Overhanging Merlon parapet armor shield blocks on top edge
+      if (!isSlopedWing) {
+        const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.36, (len / bays) * 0.66), MATS.armor);
+        merlon.position.set(s * 1.12, wallH + 0.18, 0);
+        merlon.castShadow = true;
+        bayGrp.add(merlon);
+      }
+    }
+
+    // Heavy Buttress Pier + Triple Vertical Hydraulic Cylinders at interior bay seams
+    if (i > 0) {
+      const divPos = new THREE.Vector3().lerpVectors(pA, pB, i / bays);
+      const hDiv = THREE.MathUtils.lerp(hA, hB, i / bays);
+      const pier = new THREE.Group();
+      pier.position.copy(divPos);
+      pier.rotation.y = yaw;
+      grp.add(pier);
+
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(2.15, hDiv - 0.12, 0.62), MATS.armor);
+      shaft.position.y = (hDiv - 0.12) * 0.5;
+      shaft.castShadow = shaft.receiveShadow = true;
+      pier.add(shaft);
+
+      // Signature triple vertical hydraulic shock cylinders on lower wall faces!
+      for (const s of [-1, 1]) {
+        for (const dz of [-0.16, 0, 0.16]) {
+          const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, hDiv * 0.36, 8), MATS.armorTrim);
+          cyl.position.set(s * 1.18, hDiv * 0.18, dz);
+          cyl.castShadow = true;
+          pier.add(cyl);
+        }
+        // Cantilevered diagonal corbel bracket supporting upper overhang
+        const corbel = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.44), MATS.armorTrim);
+        corbel.position.set(s * 1.06, hDiv - 0.48, 0);
+        pier.add(corbel);
+      }
+    }
+  }
+
+  return grp;
+}
+
+/**
+ * Stepped Brutalist Bastion Watchtower (placed cleanly at wall corners, endpoints & junctions)
+ */
+function buildFortressWatchtower(pos, dir, wallH, scaleMult = 1.0) {
+  const grp = new THREE.Group();
+  grp.name = "Fortress_Watchtower";
+  grp.position.copy(pos);
+  grp.rotation.y = Math.atan2(dir.x, dir.z);
+
+  const th = wallH * 1.48 * scaleMult;
+  const w = 1.62 * scaleMult;
+
+  // Stepped base plinth + corner piers
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(w * 2.15, 0.72, w * 2.15), MATS.armorDark);
+  plinth.position.y = 0.36;
+  plinth.castShadow = plinth.receiveShadow = true;
+  grp.add(plinth);
+
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(w * 1.78, th - 0.72, w * 1.78), MATS.armor);
+  shaft.position.y = 0.72 + (th - 0.72) * 0.5;
+  shaft.castShadow = shaft.receiveShadow = true;
+  grp.add(shaft);
+
+  // Corner chamfer pilasters + triple vertical hydraulic cylinders on each face
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.55, th * 0.88, 0.55), MATS.armorTrim);
+      pil.position.set(sx * w * 0.84, th * 0.44, sz * w * 0.84);
+      pil.castShadow = true;
+      grp.add(pil);
+    }
+  }
+  for (const [fx, fz, rotY] of [[0, w * 0.96, 0], [0, -w * 0.96, 0], [w * 0.96, 0, Math.PI * 0.5], [-w * 0.96, 0, Math.PI * 0.5]]) {
+    for (const d of [-0.22, 0, 0.22]) {
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, th * 0.30, 8), MATS.armorTrim);
+      cyl.position.set(fx + (rotY === 0 ? d : 0), th * 0.15, fz + (rotY !== 0 ? d : 0));
+      grp.add(cyl);
+    }
+  }
+
+  // Overhanging upper command bridge collar + dark slit windows + cap
+  const collar1 = new THREE.Mesh(new THREE.BoxGeometry(w * 2.25, 0.34, w * 2.25), MATS.armorDark);
+  collar1.position.y = th + 0.10;
+  collar1.castShadow = true;
+  grp.add(collar1);
+
+  const slitCore = new THREE.Mesh(new THREE.BoxGeometry(w * 1.65, 0.34, w * 1.65), MATS.shadowRecess);
+  slitCore.position.y = th + 0.42;
+  grp.add(slitCore);
+
+  const roofCap = new THREE.Mesh(new THREE.BoxGeometry(w * 2.38, 0.36, w * 2.38), MATS.armor);
+  roofCap.position.y = th + 0.76;
+  roofCap.castShadow = roofCap.receiveShadow = true;
+  grp.add(roofCap);
+
+  const topDeck = new THREE.Mesh(new THREE.BoxGeometry(w * 1.75, 0.28, w * 1.75), MATS.armorTrim);
+  topDeck.position.y = th + 1.06;
+  grp.add(topDeck);
+
+  // Rooftop Comms Antenna Mast + Crossbars + Signal Pennant Flag!
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 1.85, 6), MATS.gunmetal);
+  mast.position.set(0.35, th + 2.05, -0.25);
+  grp.add(mast);
+
+  for (const dy of [0.35, 0.65]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.04, 0.04), MATS.gunmetal);
+    bar.position.set(0.35, th + 2.05 + dy, -0.25);
+    grp.add(bar);
+  }
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.03), MATS.armorTrim);
+  flag.position.set(0.66, th + 2.75, -0.25);
+  grp.add(flag);
+
+  return grp;
+}
+
+/**
+ * Monumental "0 1" Blast-Gate Citadel (Twin-Tower Command / Gantry-Arch / Sloped-Wing)
+ */
+function buildFortressGatehouse(center, dir, wallH, style, openPct = 0) {
+  const grp = new THREE.Group();
+  grp.name = "Fortress_Blast_Gatehouse";
+  grp.position.copy(center);
+  grp.rotation.y = Math.atan2(dir.x, dir.z);
+
+  // Note: Wall runs along local +Z, so gate opening crosses the wall along local X (portal faces +X/-X),
+  // meaning the flanking towers sit at z = -portalHalf and z = +portalHalf!
+  const portalHalfZ = 2.85;
+  const doorH = wallH * 0.88;
+  const slideOffset = (openPct / 100) * 2.15;
+
+  // Twin Interlocking "0 1" Blast Doors with jagged center teeth!
+  const doorGroup = new THREE.Group();
+  doorGroup.name = "Interlocking_Blast_Doors";
+  grp.add(doorGroup);
+
+  for (const side of [-1, 1]) {
+    const leaf = new THREE.Group();
+    leaf.position.set(0, 0, side * (portalHalfZ * 0.48 + slideOffset));
+    doorGroup.add(leaf);
+
+    const doorPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.86, doorH, portalHalfZ * 0.96),
+      side < 0 ? door0Mat : door1Mat
+    );
+    doorPanel.position.y = doorH * 0.5;
+    doorPanel.castShadow = doorPanel.receiveShadow = true;
+    leaf.add(doorPanel);
+
+    // Jagged interlocking center teeth along the meeting edge!
+    for (let t = 0; t < 5; t++) {
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.24, 0.24), MATS.armorDark);
+      tooth.position.set(0, 0.35 + t * (doorH * 0.17) + (side > 0 ? 0.12 : 0), -side * portalHalfZ * 0.48);
+      leaf.add(tooth);
+    }
+
+    // Horizontal steel reinforcement beams across doors
+    for (const ry of [0.22, doorH * 0.48, doorH * 0.86]) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.16, portalHalfZ * 0.94), MATS.armorDark);
+      beam.position.y = ry;
+      leaf.add(beam);
+    }
+  }
+
+  // Overhead Gate Lintel & Skybridge Gallery spanning between flanking towers
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.95, portalHalfZ * 2.2), MATS.armor);
+  lintel.position.y = doorH + 0.48;
+  lintel.castShadow = lintel.receiveShadow = true;
+  grp.add(lintel);
+
+  const bridgeCornice = new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.32, portalHalfZ * 2.25), MATS.armorTrim);
+  bridgeCornice.position.y = doorH + 1.05;
+  bridgeCornice.castShadow = true;
+  grp.add(bridgeCornice);
+
+  // Flanking Gate Bastion Piers / Towers (at z = ±(portalHalfZ + 1.4))
+  const towerScale = style === "twin_tower" ? 1.18 : 0.96;
+  for (const side of [-1, 1]) {
+    const towerPos = new THREE.Vector3(0, 0, side * (portalHalfZ + 1.45));
+    const tw = buildFortressWatchtower(towerPos, new THREE.Vector3(0, 0, 1), wallH * (style === "twin_tower" ? 1.15 : 0.88), towerScale);
+    grp.add(tw);
+  }
+
+  // Style-specific crowning architecture!
+  if (style === "gantry_arch") {
+    // Iconic Massive Overhead Trapezoidal Steel Gantry Arch Frame (Bottom-right of concept sheet!)
+    const archY = doorH + 1.25;
+    const archTopY = archY + 1.95;
+    for (const side of [-1, 1]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.15, 0.78), MATS.armorDark);
+      strut.position.set(0, archY + 0.92, side * (portalHalfZ + 0.55));
+      strut.rotation.x = side * 0.42;
+      strut.castShadow = true;
+      grp.add(strut);
+    }
+    const crossGantry = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.82, portalHalfZ * 1.45), MATS.armor);
+    crossGantry.position.set(0, archTopY, 0);
+    crossGantry.castShadow = true;
+    grp.add(crossGantry);
+
+    const gantryCrown = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.24, portalHalfZ * 1.25), MATS.armorTrim);
+    gantryCrown.position.set(0, archTopY + 0.50, 0);
+    grp.add(gantryCrown);
+  } else if (style === "twin_tower") {
+    // Armored overhead skybridge gallery with recessed slit windows between the twin command towers
+    const skyGallery = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.65, portalHalfZ * 1.85), MATS.armorDark);
+    skyGallery.position.y = doorH + 1.52;
+    skyGallery.castShadow = true;
+    grp.add(skyGallery);
+
+    const skyRoof = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.26, portalHalfZ * 1.95), MATS.armorTrim);
+    skyRoof.position.y = doorH + 1.94;
+    grp.add(skyRoof);
+  } else if (style === "sloped_wing") {
+    // Symmetrical sloped wing ramparts tapering outward from the gate towers
+    for (const side of [-1, 1]) {
+      const wingStart = new THREE.Vector3(0, 0, side * (portalHalfZ + 2.4));
+      const wingEnd = new THREE.Vector3(0, 0, side * (portalHalfZ + 6.4));
+      const mVec = new THREE.Vector3(1, 0, 0);
+      grp.add(buildFortressWallRun(wingStart, mVec, wingEnd, mVec, wallH, true, side > 0 ? 1 : -1));
+    }
+  }
+
+  return grp;
+}
+
+/**
+ * Samples either sharp polyline control points OR smooth Catmull-Rom spline points!
+ */
+function sampleFortificationPath(ctrlVerts, closed, pathMode) {
+  if (pathMode !== "spline" || ctrlVerts.length < 3) {
+    return ctrlVerts.map((v, idx) => ({
+      x: v.x, z: v.z, mode: v.mode || "auto", isControl: true, srcIdx: idx
+    }));
+  }
+
+  const pts3 = ctrlVerts.map((v) => new THREE.Vector3(v.x, 0, v.z));
+  const curve = new THREE.CatmullRomCurve3(pts3, closed, "centripetal", 0.5);
+  const segsPerSpan = 6;
+  const spans = closed ? ctrlVerts.length : ctrlVerts.length - 1;
+  const out = [];
+
+  for (let i = 0; i < spans; i++) {
+    for (let s = 0; s < segsPerSpan; s++) {
+      const t = (i + s / segsPerSpan) / spans;
+      const p = curve.getPointAt(Math.min(1, t));
+      const isCtrl = s === 0;
+      out.push({
+        x: p.x,
+        z: p.z,
+        mode: isCtrl ? (ctrlVerts[i].mode || "auto") : "miter",
+        isControl: isCtrl,
+        srcIdx: isCtrl ? i : -1
+      });
+    }
+  }
+  if (!closed) {
+    const last = ctrlVerts[ctrlVerts.length - 1];
+    out.push({ x: last.x, z: last.z, mode: last.mode || "auto", isControl: true, srcIdx: ctrlVerts.length - 1 });
+  }
+  return out;
+}
+
+// ============================================================================
 // 6. 2D PLANAR GRAPH PLANARIZER (Auto-Splits Self-Intersecting Polylines!)
 // ============================================================================
 function segmentIntersection2D(a, b, c, d) {
@@ -1923,6 +2335,24 @@ const PRESETS = {
       { x: 16.5, z: 1.0, mode: "auto" }
     ]
   },
+  citadel: {
+    closed: false,
+    wallSystem: "hybrid",
+    pathMode: "spline",
+    gateStyle: "twin_tower",
+    gunPit: [-12.5, 4.5],
+    bunkers: [
+      { type: "pillbox_tier", x: -10.5, z: -7.5, rotDeg: 25, scale: 0.95 },
+      { type: "aa_emplacement", x: 11.5, z: -6.5, rotDeg: -20, scale: 0.95 }
+    ],
+    pts: [
+      { x: -17.5, z: -3.5, mode: "auto" },
+      { x: -7.5, z: 2.5, mode: "auto" },
+      { x: 0.0, z: 3.5, mode: "auto" },
+      { x: 7.5, z: 2.5, mode: "auto" },
+      { x: 17.5, z: -3.5, mode: "auto" }
+    ]
+  },
   crossroads: {
     closed: false,
     gunPit: [-9.0, -7.0],
@@ -1999,6 +2429,11 @@ let selectedBunkerIdx = 0;
 let editMode = "select";
 
 const cfg = {
+  wallSystem: "hybrid", // "trench" | "fortress" | "hybrid"
+  pathMode: "spline",   // "polyline" | "spline"
+  gateStyle: "twin_tower", // "twin_tower" | "gantry_arch" | "sloped_wing" | "none"
+  gateOpen: 0,
+  citadelH: 3.80,
   wallH: 1.52,
   wFloor: 0.96,
   wRim: 1.24,
@@ -2023,18 +2458,23 @@ function clearGroup(g) {
   }
 }
 
-function solveAndBuildFortification() {
-  clearGroup(fortGroup);
-  clearGroup(handlesGroup);
-  clearGroup(debugGroup);
+function buildTrenchNetwork(pathPts, closed, offsetOut = 0) {
+  let ptsToUse = pathPts;
+  if (Math.abs(offsetOut) > 0.05) {
+    // Compute parallel outward offset points along path normals
+    ptsToUse = pathPts.map((pt, i) => {
+      const prev = pathPts[(i - 1 + pathPts.length) % pathPts.length];
+      const next = pathPts[(i + 1) % pathPts.length];
+      const d0 = (i === 0 && !closed) ? null : new THREE.Vector3(pt.x - prev.x, 0, pt.z - prev.z).normalize();
+      const d1 = (i === pathPts.length - 1 && !closed) ? null : new THREE.Vector3(next.x - pt.x, 0, next.z - pt.z).normalize();
+      const dir = d0 && d1 ? d0.clone().add(d1).normalize() : (d0 || d1 || new THREE.Vector3(1, 0, 0));
+      const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+      return { ...pt, x: pt.x + right.x * offsetOut, z: pt.z + right.z * offsetOut };
+    });
+  }
 
-  if (vertices.length < 2) return;
-
-  // 1. Planarize polyline (auto-splits any intersecting segments into real crossroads nodes!)
-  const graph = buildPlanarGraph(vertices, isClosed);
+  const graph = buildPlanarGraph(ptsToUse, closed);
   const { nodes, edges } = graph;
-
-  // 2. Gather incident rays sorted CCW around each node
   const nodeRays = nodes.map(() => []);
   for (let ei = 0; ei < edges.length; ei++) {
     const e = edges[ei];
@@ -2050,7 +2490,6 @@ function solveAndBuildFortification() {
     const d = rays.length;
     if (d < 2) continue;
 
-    // For every adjacent CCW wedge with delta <= 185 deg, compute needed setback so walls/skirts never overlap!
     for (let k = 0; k < d; k++) {
       const rA = rays[k], rB = rays[(k + 1) % d];
       let delta = rB.ang - rA.ang;
@@ -2061,14 +2500,12 @@ function solveAndBuildFortification() {
         rA.setback = Math.max(rA.setback, req);
         rB.setback = Math.max(rB.setback, req);
       } else if (d === 2 && Math.abs(delta - Math.PI) > 0.10) {
-        // Exterior prow wedge needs space for angled shoulders
         rA.setback = Math.max(rA.setback, 1.35);
         rB.setback = Math.max(rB.setback, 1.35);
       }
     }
   }
 
-  // Write setbacks back to edges & clamp so adjacent junctions never exceed 92% of edge length
   for (let ni = 0; ni < nodes.length; ni++) {
     for (const r of nodeRays[ni]) {
       if (r.isStart) edges[r.edgeIdx].setbackA = r.setback;
@@ -2089,7 +2526,6 @@ function solveAndBuildFortification() {
     }
   }
 
-  // 3. Build Straight Trench Runs
   for (const e of edges) {
     const pA = nodes[e.a].pos, pB = nodes[e.b].pos;
     const dir = new THREE.Vector3().subVectors(pB, pA).normalize();
@@ -2100,7 +2536,6 @@ function solveAndBuildFortification() {
     }
   }
 
-  // 4. Build Every Planar Node (End-Caps, Degree-2 Mitered Corner Bastions, Degree-3+ Crossroads!)
   const nodeSummaries = [];
   for (let ni = 0; ni < nodes.length; ni++) {
     const nd = nodes[ni];
@@ -2127,6 +2562,155 @@ function solveAndBuildFortification() {
       });
     }
   }
+  return { nodeSummaries, edgeCount: edges.length };
+}
+
+function buildFortressWallNetwork(pathPts, closed) {
+  const graph = buildPlanarGraph(pathPts, closed);
+  const { nodes, edges } = graph;
+  // Preserve control flags from pathPts
+  for (let i = 0; i < pathPts.length; i++) {
+    nodes[i].isControl = !!pathPts[i].isControl;
+    nodes[i].srcIdx = pathPts[i].srcIdx ?? -1;
+  }
+
+  // Compute incident edge links per node
+  const nodeInc = nodes.map(() => []);
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    const dAB = new THREE.Vector3().subVectors(nodes[e.b].pos, nodes[e.a].pos).normalize();
+    nodeInc[e.a].push({ edgeIdx: ei, dirOut: dAB, isStart: true });
+    nodeInc[e.b].push({ edgeIdx: ei, dirOut: dAB.clone().negate(), isStart: false });
+  }
+
+  // Compute exact miter right-vectors at every node for smooth spline & corner continuity!
+  const nodeMiter = nodes.map((nd, ni) => {
+    const inc = nodeInc[ni];
+    if (inc.length === 1) {
+      const d = inc[0].isStart ? inc[0].dirOut : inc[0].dirOut.clone().negate();
+      return new THREE.Vector3(-d.z, 0, d.x).normalize();
+    }
+    if (inc.length === 2) {
+      // Order incoming -> outgoing using first edge dir
+      const d0 = inc[0].isStart ? inc[0].dirOut : inc[0].dirOut.clone().negate();
+      const d1 = inc[1].isStart ? inc[1].dirOut : inc[1].dirOut.clone().negate();
+      const r0 = new THREE.Vector3(-d0.z, 0, d0.x).normalize();
+      const r1 = new THREE.Vector3(-d1.z, 0, d1.x).normalize();
+      const m = new THREE.Vector3().addVectors(r0, r1);
+      if (m.lengthSq() < 1e-5) return r0;
+      m.normalize();
+      const sec = 1 / Math.max(0.42, m.dot(r0));
+      return m.multiplyScalar(Math.min(2.2, sec));
+    }
+    return new THREE.Vector3(1, 0, 0);
+  });
+
+  // Pick the centermost long segment (or best gate span) to host the "0 1" Blast Gatehouse!
+  let gateEdgeIdx = -1;
+  let gatePos = null;
+  let gateDir = null;
+  if (cfg.gateStyle !== "none" && edges.length > 0) {
+    // Score edges: prefer edges near the middle of the wall with good length & gentle curvature
+    let bestScore = -1;
+    for (let ei = 0; ei < edges.length; ei++) {
+      const e = edges[ei];
+      if (e.len < 4.5 && cfg.pathMode === "polyline") continue;
+      const midDist = Math.abs(ei - (edges.length - 1) * 0.5);
+      const score = e.len * 1.2 - midDist * 0.6;
+      if (score > bestScore) {
+        bestScore = score;
+        gateEdgeIdx = ei;
+      }
+    }
+    if (gateEdgeIdx >= 0) {
+      const ge = edges[gateEdgeIdx];
+      gatePos = new THREE.Vector3().addVectors(nodes[ge.a].pos, nodes[ge.b].pos).multiplyScalar(0.5);
+      gateDir = new THREE.Vector3().subVectors(nodes[ge.b].pos, nodes[ge.a].pos).normalize();
+      fortGroup.add(buildFortressGatehouse(gatePos, gateDir, cfg.citadelH, cfg.gateStyle, cfg.gateOpen));
+    }
+  }
+
+  // Build Mitered Brutalist Fortress Wall Runs (skipping only inside the gatehouse portal footprint!)
+  const gateClearR = cfg.gateStyle === "sloped_wing" ? 8.2 : 4.65;
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    const pA = nodes[e.a].pos;
+    const pB = nodes[e.b].pos;
+    const dir = new THREE.Vector3().subVectors(pB, pA).normalize();
+    const rOrtho = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    const mA = nodeInc[e.a].length >= 3 ? rOrtho : nodeMiter[e.a];
+    const mB = nodeInc[e.b].length >= 3 ? rOrtho : nodeMiter[e.b];
+
+    if (gatePos) {
+      const dA = pA.distanceTo(gatePos);
+      const dB = pB.distanceTo(gatePos);
+      if (dA < gateClearR && dB < gateClearR) continue; // Completely inside gatehouse portal!
+      if (ei === gateEdgeIdx && e.len > gateClearR * 2 + 0.5) {
+        const leftStop = gatePos.clone().addScaledVector(dir, -gateClearR);
+        const rightStart = gatePos.clone().addScaledVector(dir, gateClearR);
+        fortGroup.add(buildFortressWallRun(pA, mA, leftStop, rOrtho, cfg.citadelH));
+        fortGroup.add(buildFortressWallRun(rightStart, rOrtho, pB, mB, cfg.citadelH));
+        continue;
+      }
+    }
+    fortGroup.add(buildFortressWallRun(pA, mA, pB, mB, cfg.citadelH));
+  }
+
+  // Place Stepped Watchtowers at endpoints, crossroads, and control vertices (away from gatehouse center)
+  const nodeSummaries = [];
+  for (let ni = 0; ni < nodes.length; ni++) {
+    const nd = nodes[ni];
+    const inc = nodeInc[ni];
+    let dir = new THREE.Vector3(0, 0, 1);
+    let angleDeg = 0;
+    let type = "straight";
+
+    if (inc.length === 1) {
+      type = "endpoint";
+      dir = inc[0].dirOut.clone();
+    } else if (inc.length >= 3) {
+      type = "cross";
+      dir = inc[0].dirOut.clone();
+    } else if (inc.length === 2) {
+      const turnRad = Math.acos(THREE.MathUtils.clamp(-inc[0].dirOut.dot(inc[1].dirOut), -1, 1));
+      angleDeg = Math.round(THREE.MathUtils.radToDeg(turnRad));
+      dir = inc[0].dirOut.clone().negate().add(inc[1].dirOut).normalize();
+      if (dir.lengthSq() < 1e-4) dir = inc[0].dirOut.clone();
+      type = angleDeg >= 12 ? "corner" : "straight";
+    }
+
+    const nearGate = gatePos && nd.pos.distanceTo(gatePos) < gateClearR + 0.9;
+    if (!nearGate && (type === "endpoint" || type === "cross" || nd.isControl || angleDeg >= 24)) {
+      fortGroup.add(buildFortressWatchtower(nd.pos, dir, cfg.citadelH, type === "cross" ? 1.15 : 1.0));
+    }
+
+    nodeSummaries.push({ node: nd, type, deg: inc.length, angleDeg });
+  }
+
+  return { nodeSummaries, edgeCount: edges.length };
+}
+
+function solveAndBuildFortification() {
+  clearGroup(fortGroup);
+  clearGroup(handlesGroup);
+  clearGroup(debugGroup);
+
+  if (vertices.length < 2) return;
+
+  const sampledPts = sampleFortificationPath(vertices, isClosed, cfg.pathMode);
+  let primaryStats = { nodeSummaries: [], edgeCount: 0 };
+
+  if (cfg.wallSystem === "trench") {
+    primaryStats = buildTrenchNetwork(sampledPts, isClosed, 0);
+  } else if (cfg.wallSystem === "fortress") {
+    primaryStats = buildFortressWallNetwork(sampledPts, isClosed);
+  } else {
+    // "hybrid": Brutalist Citadel Wall on main spline + Parallel Imperial Trench along the front glacis!
+    primaryStats = buildFortressWallNetwork(sampledPts, isClosed);
+    buildTrenchNetwork(sampledPts, isClosed, 4.75);
+  }
+
+  const { nodeSummaries, edgeCount } = primaryStats;
 
   // 5. Sandbagged Artillery Pit
   if (cfg.showGunPit) {
@@ -2143,8 +2727,9 @@ function solveAndBuildFortification() {
     fortGroup.add(bMesh);
   }
 
-  // 6. Clean Elevated Pin-Handles (never sitting on top of turrets!)
+  // 6. Clean Elevated Pin-Handles (never sitting on top of turrets or watchtowers!)
   if (cfg.showHandles) {
+    const pinY = (cfg.wallSystem === "trench" ? cfg.wallH : cfg.citadelH + 2.2) + 1.35;
     const ringGeo = new THREE.TorusGeometry(0.32, 0.055, 8, 18);
     ringGeo.rotateX(Math.PI * 0.5);
     const stemGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.35, 6);
@@ -2152,7 +2737,7 @@ function solveAndBuildFortification() {
       const isSel = i === selectedIdx;
       const mat = new THREE.MeshBasicMaterial({ color: isSel ? 0xffb340 : 0x54c6ff });
       const pin = new THREE.Group();
-      pin.position.set(vertices[i].x, cfg.wallH + 1.35, vertices[i].z);
+      pin.position.set(vertices[i].x, pinY, vertices[i].z);
       const ring = new THREE.Mesh(ringGeo, mat);
       const stem = new THREE.Mesh(stemGeo, mat);
       stem.position.y = -0.68;
@@ -2181,7 +2766,7 @@ function solveAndBuildFortification() {
     }
   }
 
-  refreshOutlinerUI(nodeSummaries, edges.length);
+  refreshOutlinerUI(nodeSummaries, edgeCount);
 }
 
 function refreshOutlinerUI(nodeSummaries, edgeCount) {
@@ -2299,11 +2884,19 @@ function loadPreset(name) {
   vertices = p.pts.map((pt) => ({ ...pt }));
   bunkers = (p.bunkers || []).map((b) => ({ ...b }));
   isClosed = !!p.closed;
+  cfg.wallSystem = p.wallSystem || "trench";
+  cfg.pathMode = p.pathMode || "polyline";
+  cfg.gateStyle = p.gateStyle || "twin_tower";
   gunPitPos.set(p.gunPit[0], 0, p.gunPit[1]);
   selectedIdx = Math.min(2, vertices.length - 1);
   selectedBunkerIdx = bunkers.length > 0 ? 0 : -1;
   document.getElementById("toggleClosedBtn").textContent = isClosed ? "Closed Loop" : "Open Line";
   document.getElementById("toggleClosedBtn").classList.toggle("active", isClosed);
+  document.getElementById("wallSystemSelect").value = cfg.wallSystem;
+  document.getElementById("gateStyleSelect").value = cfg.gateStyle;
+  for (const btn of document.querySelectorAll("#pathModeBtns button[data-path]")) {
+    btn.classList.toggle("active", btn.dataset.path === cfg.pathMode);
+  }
   for (const b of document.querySelectorAll("#topBar .pill")) {
     b.classList.toggle("active", b.dataset.preset === name);
   }
@@ -2538,7 +3131,39 @@ document.getElementById("deleteBunkerBtn").addEventListener("click", () => {
   solveAndBuildFortification();
 });
 
-loadPreset("fortress");
+document.getElementById("wallSystemSelect").addEventListener("change", (e) => {
+  cfg.wallSystem = e.target.value;
+  solveAndBuildFortification();
+});
+
+document.getElementById("pathModeBtns").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-path]");
+  if (!b) return;
+  cfg.pathMode = b.dataset.path;
+  for (const btn of document.querySelectorAll("#pathModeBtns button[data-path]")) {
+    btn.classList.toggle("active", btn.dataset.path === cfg.pathMode);
+  }
+  solveAndBuildFortification();
+});
+
+document.getElementById("gateStyleSelect").addEventListener("change", (e) => {
+  cfg.gateStyle = e.target.value;
+  solveAndBuildFortification();
+});
+
+document.getElementById("rngGateOpen").addEventListener("input", (e) => {
+  cfg.gateOpen = Number(e.target.value);
+  document.getElementById("valGateOpen").textContent = `${cfg.gateOpen}%`;
+  solveAndBuildFortification();
+});
+
+document.getElementById("rngCitadelH").addEventListener("input", (e) => {
+  cfg.citadelH = Number(e.target.value);
+  document.getElementById("valCitadelH").textContent = `${cfg.citadelH.toFixed(2)} m`;
+  solveAndBuildFortification();
+});
+
+loadPreset("citadel");
 
 function animate() {
   requestAnimationFrame(animate);
