@@ -149,7 +149,8 @@
 <div id="viewport"></div>
 
 <div class="panel" id="topBar">
-  <button class="pill active" data-preset="reference">Reference Zig-Zag</button>
+  <button class="pill" data-preset="reference">Reference Zig-Zag</button>
+  <button class="pill active" data-preset="fortress">Bunker Fortress (All 4)</button>
   <button class="pill" data-preset="crossroads">Crossroads X</button>
   <button class="pill" data-preset="chevron">Salient Chevron</button>
   <button class="pill" data-preset="bastionBox">Bastion Perimeter</button>
@@ -184,6 +185,23 @@
         <option value="miter">Simple Beveled Miter</option>
       </select>
     </label>
+  </div>
+
+  <div class="sec">Add Reference Bunkers</div>
+  <div class="btn-grid-2" id="bunkerAddBtns">
+    <button class="btn" data-add-bunker="pillbox_tier">+ Tiered Pillbox</button>
+    <button class="btn" data-add-bunker="buttressed_pillbox">+ Buttressed</button>
+    <button class="btn" data-add-bunker="aa_emplacement">+ AA Gun + Radar</button>
+    <button class="btn" data-add-bunker="infantry_command">+ Command Bunker</button>
+  </div>
+  <div class="vertex-list" id="bunkerList" style="margin-top:6px;max-height:110px;"></div>
+  <div class="card" id="bunkerInspector" style="margin-top:6px;">
+    <div style="font-size:11px;color:var(--dim);" id="bunkerInfo">No bunker selected — add or click a bunker handle.</div>
+    <div class="slider-row"><span>Rotation</span><b id="valBunkerRot">0°</b></div>
+    <input type="range" id="rngBunkerRot" min="0" max="360" step="5" value="0" />
+    <div class="slider-row"><span>Scale</span><b id="valBunkerScale">1.00x</b></div>
+    <input type="range" id="rngBunkerScale" min="0.65" max="1.60" step="0.05" value="1.00" />
+    <button class="btn danger" id="deleteBunkerBtn" style="width:100%;margin-top:4px;">Remove Selected Bunker</button>
   </div>
 
   <div class="sec">Fortification Stats</div>
@@ -403,6 +421,40 @@ const MATS = {
     color: 0x4f5f2b,
     roughness: 0.95,
     metalness: 0.02
+  }),
+  concreteLight: new THREE.MeshStandardMaterial({
+    color: 0xb7b9b0,
+    map: armorTex.map,
+    bumpMap: armorTex.bumpMap,
+    bumpScale: 0.02,
+    roughness: 0.84,
+    metalness: 0.08
+  }),
+  oliveArmor: new THREE.MeshStandardMaterial({
+    color: 0x626758,
+    map: armorTex.map,
+    bumpMap: armorTex.bumpMap,
+    bumpScale: 0.018,
+    roughness: 0.78,
+    metalness: 0.22
+  }),
+  bronzeGrate: new THREE.MeshStandardMaterial({
+    color: 0x6c5844,
+    map: grateTex,
+    bumpMap: grateTex,
+    bumpScale: 0.03,
+    roughness: 0.74,
+    metalness: 0.45
+  }),
+  silverPipe: new THREE.MeshStandardMaterial({
+    color: 0xbac2ca,
+    roughness: 0.36,
+    metalness: 0.80
+  }),
+  shadowRecess: new THREE.MeshStandardMaterial({
+    color: 0x1e2126,
+    roughness: 0.95,
+    metalness: 0.10
   })
 };
 
@@ -1168,6 +1220,508 @@ function buildSandbagGunPitBastion(centerPos) {
 }
 
 // ============================================================================
+// 5B. FOUR REFERENCE BUNKERS (Pillbox Tier, Buttressed, AA+Radar, Infantry Command)
+// ============================================================================
+function makeDecal22Texture() {
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = "#b5362c";
+  ctx.font = "bold 74px Georgia, serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("22", 64, 68);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const decal22Mat = new THREE.MeshBasicMaterial({ map: makeDecal22Texture(), transparent: true, polygonOffset: true, polygonOffsetFactor: -1 });
+
+function createSkullMedallion() {
+  const g = new THREE.Group();
+  g.name = "Skull_Medallion";
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.08, 14), MATS.armorTrim);
+  ring.rotation.x = Math.PI * 0.5;
+  g.add(ring);
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), MATS.armorTrim);
+  cranium.position.set(0, 0.04, 0.04);
+  cranium.scale.set(0.9, 1.05, 0.75);
+  g.add(cranium);
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 0.11), MATS.armorTrim);
+  jaw.position.set(0, -0.09, 0.05);
+  g.add(jaw);
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), MATS.shadowRecess);
+    eye.position.set(s * 0.055, 0.03, 0.13);
+    g.add(eye);
+  }
+  return g;
+}
+
+/**
+ * BUNKER 1: Two-Tier Sloped-Glacis Pillbox Bunker (Top-left of Reference Sheet 1)
+ */
+function buildTieredPillboxBunker() {
+  const grp = new THREE.Group();
+  grp.name = "Tiered_Pillbox_Bunker";
+  const octRot = Math.PI / 8;
+
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(3.45, 3.65, 0.34, 8), MATS.armorDark);
+  plinth.position.y = 0.17;
+  plinth.rotation.y = octRot;
+  plinth.castShadow = plinth.receiveShadow = true;
+  grp.add(plinth);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const stud = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.18, 0.12), MATS.armorTrim);
+    stud.position.set(Math.sin(a) * 3.36, 0.16, Math.cos(a) * 3.36);
+    stud.rotation.y = a;
+    grp.add(stud);
+  }
+
+  const lowerGlacis = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 3.38, 1.24, 8), MATS.concreteLight);
+  lowerGlacis.position.y = 0.34 + 0.62;
+  lowerGlacis.rotation.y = octRot;
+  lowerGlacis.castShadow = lowerGlacis.receiveShadow = true;
+  grp.add(lowerGlacis);
+
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.12), MATS.armorDark);
+    vent.position.set(Math.sin(a) * 2.58, 1.38, Math.cos(a) * 2.58);
+    vent.rotation.y = a;
+    grp.add(vent);
+  }
+
+  // Deep recessed 360° dark vision-slit firing gallery + light-silver interior pipes + steel iron-rod stanchions!
+  const galleryCore = new THREE.Mesh(new THREE.CylinderGeometry(2.10, 2.15, 0.56, 8), MATS.shadowRecess);
+  galleryCore.position.y = 1.58 + 0.28;
+  galleryCore.rotation.y = octRot;
+  grp.add(galleryCore);
+
+  const pipeRing = new THREE.Mesh(new THREE.TorusGeometry(2.20, 0.04, 6, 16), MATS.silverPipe);
+  pipeRing.rotation.x = Math.PI * 0.5;
+  pipeRing.position.y = 1.92;
+  grp.add(pipeRing);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + octRot;
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.72, 8), MATS.armorDark);
+    rod.position.set(Math.sin(a) * 2.52, 1.84, Math.cos(a) * 2.52);
+    rod.castShadow = true;
+    grp.add(rod);
+  }
+
+  // Overhanging flared trapezoidal upper casemate collar
+  const flareBottom = new THREE.Mesh(new THREE.CylinderGeometry(3.15, 2.38, 0.48, 8), MATS.concreteLight);
+  flareBottom.position.y = 2.04 + 0.24;
+  flareBottom.rotation.y = octRot;
+  flareBottom.castShadow = flareBottom.receiveShadow = true;
+  grp.add(flareBottom);
+
+  const flareTop = new THREE.Mesh(new THREE.CylinderGeometry(2.65, 3.15, 0.52, 8), MATS.concreteLight);
+  flareTop.position.y = 2.52 + 0.26;
+  flareTop.rotation.y = octRot;
+  flareTop.castShadow = flareTop.receiveShadow = true;
+  grp.add(flareTop);
+
+  // Dark-steel paneled octagonal roof deck + raised modular treadplates!
+  const roofDeck = new THREE.Mesh(new THREE.CylinderGeometry(2.38, 2.60, 0.16, 8), MATS.armorDark);
+  roofDeck.position.y = 3.04 + 0.08;
+  roofDeck.rotation.y = octRot;
+  roofDeck.castShadow = roofDeck.receiveShadow = true;
+  grp.add(roofDeck);
+
+  for (let x = -1; x <= 1; x++) {
+    for (let z = -1; z <= 1; z++) {
+      if (Math.abs(x) + Math.abs(z) === 2) continue;
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.06, 0.92), MATS.armor);
+      plate.position.set(x * 1.02, 3.21, z * 1.02);
+      plate.receiveShadow = true;
+      grp.add(plate);
+    }
+  }
+
+  return grp;
+}
+
+/**
+ * BUNKER 2: Alternate Heavy Buttressed Bunker (Middle-left of Reference Sheet 1)
+ */
+function buildButtressedBunker() {
+  const grp = new THREE.Group();
+  grp.name = "Buttressed_Bunker";
+  const octRot = Math.PI / 8;
+
+  const baseHull = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 3.30, 1.78, 8), MATS.oliveArmor);
+  baseHull.position.y = 0.89;
+  baseHull.rotation.y = octRot;
+  baseHull.castShadow = baseHull.receiveShadow = true;
+  grp.add(baseHull);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + octRot;
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.88, 0.62), MATS.armorDark);
+    rib.position.set(Math.sin(a) * 2.86, 0.90, Math.cos(a) * 2.86);
+    rib.rotation.y = a;
+    rib.rotation.x = -0.38;
+    rib.castShadow = rib.receiveShadow = true;
+    grp.add(rib);
+  }
+
+  const slit = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.08, 0.42, 8), MATS.shadowRecess);
+  slit.position.y = 1.94;
+  slit.rotation.y = octRot;
+  grp.add(slit);
+
+  const roofLower = new THREE.Mesh(new THREE.CylinderGeometry(2.80, 2.42, 0.24, 8), MATS.oliveArmor);
+  roofLower.position.y = 2.24;
+  roofLower.rotation.y = octRot;
+  roofLower.castShadow = roofLower.receiveShadow = true;
+  grp.add(roofLower);
+
+  const roofCap = new THREE.Mesh(new THREE.CylinderGeometry(1.78, 2.80, 0.66, 8), MATS.oliveArmor);
+  roofCap.position.y = 2.69;
+  roofCap.rotation.y = octRot;
+  roofCap.castShadow = roofCap.receiveShadow = true;
+  grp.add(roofCap);
+
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.44, 1.25), MATS.armor);
+  visor.position.set(0, 2.62, 1.92);
+  visor.rotation.x = 0.56;
+  visor.castShadow = true;
+  grp.add(visor);
+
+  for (const s of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.16, 1.35), MATS.gunmetal);
+    rail.position.set(s * 0.95, 3.06, -0.15);
+    grp.add(rail);
+  }
+
+  return grp;
+}
+
+/**
+ * BUNKER 3: Octagonal Anti-Air Gun Emplacement + Radar Side Bastion (Reference Image 2)
+ */
+function buildAARadarEmplacement() {
+  const grp = new THREE.Group();
+  grp.name = "AA_Radar_Emplacement";
+  const octRot = Math.PI / 8;
+
+  const baseIsland = new THREE.Mesh(new THREE.CylinderGeometry(4.75, 5.15, 0.24, 14), MATS.mudBase);
+  baseIsland.position.y = 0.12;
+  baseIsland.scale.set(1.18, 1.0, 0.96);
+  baseIsland.receiveShadow = true;
+  grp.add(baseIsland);
+
+  for (const [ax, az, ar] of [[0.9, 3.7, 0.3], [1.9, 3.5, -0.2], [3.0, 3.0, 0.5]]) {
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.28, 0.38), MATS.oliveArmor);
+    box.position.set(ax, 0.32, az);
+    box.rotation.y = ar;
+    box.castShadow = true;
+    grp.add(box);
+  }
+
+  const pitX = 0.85;
+  const outerWall = new THREE.Mesh(new THREE.CylinderGeometry(3.15, 3.65, 1.48, 8, 1, true), MATS.concreteLight);
+  outerWall.position.set(pitX, 0.24 + 0.74, 0);
+  outerWall.rotation.y = octRot;
+  outerWall.castShadow = outerWall.receiveShadow = true;
+  grp.add(outerWall);
+
+  const innerMat = MATS.armorDark.clone();
+  innerMat.side = THREE.BackSide;
+  const innerWall = new THREE.Mesh(new THREE.CylinderGeometry(2.88, 2.88, 1.48, 8, 1, true), innerMat);
+  innerWall.position.set(pitX, 0.24 + 0.74, 0);
+  innerWall.rotation.y = octRot;
+  grp.add(innerWall);
+
+  const rimShape = new THREE.Shape();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + octRot;
+    const x = Math.cos(a) * 3.22, y = Math.sin(a) * 3.22;
+    if (i === 0) rimShape.moveTo(x, y); else rimShape.lineTo(x, y);
+  }
+  rimShape.closePath();
+  const hole = new THREE.Path();
+  for (let i = 7; i >= 0; i--) {
+    const a = (i / 8) * Math.PI * 2 + octRot;
+    const x = Math.cos(a) * 2.82, y = Math.sin(a) * 2.82;
+    if (i === 7) hole.moveTo(x, y); else hole.lineTo(x, y);
+  }
+  hole.closePath();
+  rimShape.holes.push(hole);
+  const rimGeo = new THREE.ExtrudeGeometry(rimShape, { depth: 0.14, bevelEnabled: false });
+  rimGeo.rotateX(-Math.PI * 0.5);
+  const rimMesh = new THREE.Mesh(rimGeo, MATS.armorDark);
+  rimMesh.position.set(pitX, 1.66, 0);
+  rimMesh.castShadow = rimMesh.receiveShadow = true;
+  grp.add(rimMesh);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + octRot;
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.56, 0.12), MATS.bronzeGrate);
+    strap.position.set(pitX + Math.sin(a) * 3.35, 0.96, Math.cos(a) * 3.35);
+    strap.rotation.y = a;
+    strap.rotation.x = -0.32;
+    grp.add(strap);
+  }
+
+  const ladder = new THREE.Group();
+  ladder.position.set(pitX + 0.1, 0.95, 3.22);
+  ladder.rotation.x = -0.32;
+  for (const s of [-0.30, 0.30]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.48, 0.08), MATS.bronzeGrate);
+    rail.position.x = s;
+    ladder.add(rail);
+  }
+  for (let r = -0.52; r <= 0.56; r += 0.26) {
+    const rung = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.06), MATS.bronzeGrate);
+    rung.position.y = r;
+    ladder.add(rung);
+  }
+  grp.add(ladder);
+
+  const numPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.75), decal22Mat);
+  numPlane.position.set(pitX + 2.38, 0.98, 2.22);
+  numPlane.rotation.order = "YXZ";
+  numPlane.rotation.y = Math.PI * 0.25;
+  numPlane.rotation.x = -0.32;
+  grp.add(numPlane);
+
+  const pitFloor = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 2.85, 0.14, 8), MATS.bronzeGrate);
+  pitFloor.position.set(pitX, 0.42, 0);
+  pitFloor.rotation.y = octRot;
+  pitFloor.receiveShadow = true;
+  grp.add(pitFloor);
+
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.42, 0.72, 8), MATS.bronzeGrate);
+  pedestal.position.set(pitX, 0.82, 0);
+  pedestal.rotation.y = octRot;
+  pedestal.castShadow = pedestal.receiveShadow = true;
+  grp.add(pedestal);
+
+  // Twin-Linked Quad Heavy AA Autocannon Turret
+  const aaTurret = new THREE.Group();
+  aaTurret.name = "Twin_Linked_Quad_Turret";
+  aaTurret.position.set(pitX, 1.24, 0);
+  aaTurret.rotation.y = 0.65;
+  grp.add(aaTurret);
+
+  const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.10, 0.74, 10), MATS.oliveArmor);
+  cupola.position.y = 0.37;
+  cupola.castShadow = true;
+  aaTurret.add(cupola);
+
+  const topHatch = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.50, 0.18, 8), MATS.armorDark);
+  topHatch.position.set(-0.15, 0.80, -0.15);
+  aaTurret.add(topHatch);
+
+  for (const side of [-1, 1]) {
+    const pod = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.54, 1.15), MATS.oliveArmor);
+    pod.position.set(side * 1.05, 0.52, 0.18);
+    pod.castShadow = true;
+    aaTurret.add(pod);
+
+    for (const dy of [-0.14, 0.14]) {
+      const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 1.15, 10), MATS.gunmetal);
+      jacket.rotation.x = Math.PI * 0.5;
+      jacket.position.set(side * 1.05, 0.52 + dy, 1.25);
+      jacket.castShadow = true;
+      aaTurret.add(jacket);
+
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.056, 1.55, 10), MATS.gunmetal);
+      barrel.rotation.x = Math.PI * 0.5;
+      barrel.position.set(side * 1.05, 0.52 + dy, 2.38);
+      barrel.castShadow = true;
+      aaTurret.add(barrel);
+
+      const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.052, 0.22, 8), MATS.armorDark);
+      muzzle.rotation.x = Math.PI * 0.5;
+      muzzle.position.set(side * 1.05, 0.52 + dy, 3.16);
+      aaTurret.add(muzzle);
+    }
+  }
+
+  // Attached Sloped Side Control Bastion + Aquila Relief + Rotating Radar Dish Array
+  const sideWing = new THREE.Group();
+  sideWing.position.set(-3.15, 0.24, 0.15);
+  grp.add(sideWing);
+
+  const wingBox = new THREE.Mesh(new THREE.CylinderGeometry(1.38, 1.78, 1.48, 4), MATS.concreteLight);
+  wingBox.position.y = 0.74;
+  wingBox.rotation.y = Math.PI * 0.25;
+  wingBox.scale.set(1.25, 1.0, 1.15);
+  wingBox.castShadow = wingBox.receiveShadow = true;
+  sideWing.add(wingBox);
+
+  const sideAquila = createAquilaRelief(0.75);
+  sideAquila.position.set(0, 0.85, 1.32);
+  sideAquila.rotation.x = -0.26;
+  sideWing.add(sideAquila);
+
+  const radar = new THREE.Group();
+  radar.name = "Radar_Dish_Array";
+  radar.position.set(0, 1.52, -0.05);
+  sideWing.add(radar);
+
+  const rBase = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, 0.34, 12), MATS.bronzeGrate);
+  rBase.position.y = 0.17;
+  rBase.castShadow = true;
+  radar.add(rBase);
+
+  const rBox = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.68, 0.58), MATS.bronzeGrate);
+  rBox.position.y = 0.65;
+  rBox.castShadow = true;
+  radar.add(rBox);
+
+  const dishPivot = new THREE.Group();
+  dishPivot.position.set(0, 1.35, 0.12);
+  dishPivot.rotation.x = -0.22;
+  radar.add(dishPivot);
+
+  const dishMat = MATS.gunmetal.clone();
+  dishMat.side = THREE.DoubleSide;
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.72, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.42), dishMat);
+  dish.rotation.x = Math.PI * 0.5;
+  dish.castShadow = true;
+  dishPivot.add(dish);
+
+  const emitter = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.45, 8), MATS.armorTrim);
+  emitter.rotation.x = Math.PI * 0.5;
+  emitter.position.z = 0.25;
+  dishPivot.add(emitter);
+
+  return grp;
+}
+
+/**
+ * BUNKER 4: 28mm Heavy Buttressed Infantry Command Bunker (Reference Image 3)
+ */
+function buildInfantryCommandBunker() {
+  const grp = new THREE.Group();
+  grp.name = "Infantry_Command_Bunker";
+  const octRot = Math.PI / 8;
+
+  const coreBase = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 3.35, 1.25, 8), MATS.armor);
+  coreBase.position.y = 0.625;
+  coreBase.rotation.y = octRot;
+  coreBase.castShadow = coreBase.receiveShadow = true;
+  grp.add(coreBase);
+
+  const embrasureVoid = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.55, 0.58, 8), MATS.shadowRecess);
+  embrasureVoid.position.y = 1.54;
+  embrasureVoid.rotation.y = octRot;
+  grp.add(embrasureVoid);
+
+  const upperLintel = new THREE.Mesh(new THREE.CylinderGeometry(2.68, 2.85, 0.48, 8), MATS.armor);
+  upperLintel.position.y = 2.06;
+  upperLintel.rotation.y = octRot;
+  upperLintel.castShadow = upperLintel.receiveShadow = true;
+  grp.add(upperLintel);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + octRot;
+    const pierGroup = new THREE.Group();
+    pierGroup.rotation.y = a;
+    grp.add(pierGroup);
+
+    const pierShape = new THREE.Shape();
+    pierShape.moveTo(2.40, 0);
+    pierShape.lineTo(3.88, 0);
+    pierShape.lineTo(3.15, 2.24);
+    pierShape.lineTo(2.40, 2.24);
+    pierShape.closePath();
+    const pg = new THREE.ExtrudeGeometry(pierShape, {
+      depth: 0.66, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 1
+    });
+    pg.translate(0, 0, -0.33);
+    pg.rotateY(-Math.PI * 0.5);
+    const pier = new THREE.Mesh(pg, MATS.armor);
+    pier.castShadow = pier.receiveShadow = true;
+    pierGroup.add(pier);
+
+    for (const sx of [-0.20, 0.20]) {
+      const lug = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.36), MATS.armorTrim);
+      lug.position.set(sx, 0.12, 3.96);
+      lug.castShadow = true;
+      pierGroup.add(lug);
+    }
+
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.45, 0.10), MATS.armorTrim);
+    strap.position.set(0, 1.42, 3.38);
+    strap.rotation.x = -0.32;
+    pierGroup.add(strap);
+
+    const skull = createSkullMedallion();
+    skull.position.set(0, 1.65, 3.36);
+    skull.rotation.x = -0.32;
+    pierGroup.add(skull);
+
+    const bayRot = new THREE.Group();
+    bayRot.rotation.y = a + octRot;
+    grp.add(bayRot);
+
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.16, 0.22), MATS.armorTrim);
+    sill.position.set(0, 1.25, 2.86);
+    bayRot.add(sill);
+
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.18, 0.22), MATS.armorTrim);
+    lintel.position.set(0, 1.92, 2.75);
+    bayRot.add(lintel);
+
+    for (const bx of [-0.46, 0.46]) {
+      const boltCol = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 0.20), MATS.armorTrim);
+      boltCol.position.set(bx, 0.36, 3.22);
+      boltCol.rotation.x = -0.24;
+      bayRot.add(boltCol);
+    }
+  }
+
+  // Heavily Ribbed Industrial Steel Roof Deck + Central Command Hatch Cupola
+  const roofBase = new THREE.Mesh(new THREE.CylinderGeometry(2.65, 2.72, 0.18, 8), MATS.armorDark);
+  roofBase.position.y = 2.32;
+  roofBase.rotation.y = octRot;
+  roofBase.receiveShadow = true;
+  grp.add(roofBase);
+
+  for (let x = -2.1; x <= 2.15; x += 0.26) {
+    const halfZ = Math.sqrt(Math.max(0.2, 2.45 * 2.45 - x * x)) * 1.75;
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, halfZ), MATS.armorTrim);
+    rib.position.set(x, 2.44, 0);
+    rib.castShadow = true;
+    grp.add(rib);
+  }
+
+  const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.82, 0.24, 14), MATS.armor);
+  cupola.position.set(-0.65, 2.54, 0.35);
+  cupola.castShadow = true;
+  grp.add(cupola);
+
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), MATS.armorTrim);
+  dome.position.set(-0.65, 2.66, 0.35);
+  grp.add(dome);
+
+  const spinePipe = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 4.4, 8), MATS.armorTrim);
+  spinePipe.rotation.x = Math.PI * 0.5;
+  spinePipe.position.set(0, 2.50, 0);
+  grp.add(spinePipe);
+
+  return grp;
+}
+
+function createBunkerMesh(type) {
+  if (type === "pillbox_tier") return buildTieredPillboxBunker();
+  if (type === "buttressed_pillbox") return buildButtressedBunker();
+  if (type === "aa_emplacement") return buildAARadarEmplacement();
+  if (type === "infantry_command") return buildInfantryCommandBunker();
+  return buildTieredPillboxBunker();
+}
+
+// ============================================================================
 // 6. 2D PLANAR GRAPH PLANARIZER (Auto-Splits Self-Intersecting Polylines!)
 // ============================================================================
 function segmentIntersection2D(a, b, c, d) {
@@ -1345,6 +1899,7 @@ const PRESETS = {
   reference: {
     closed: false,
     gunPit: [-6.8, -1.8],
+    bunkers: [],
     pts: [
       { x: -12.5, z: -10.5, mode: "auto" },
       { x: -3.2, z: -9.8, mode: "auto" },
@@ -1352,9 +1907,28 @@ const PRESETS = {
       { x: -4.8, z: 10.6, mode: "auto" }
     ]
   },
+  fortress: {
+    closed: false,
+    gunPit: [-12.5, 4.5],
+    bunkers: [
+      { type: "pillbox_tier", x: -8.5, z: -8.5, rotDeg: 35, scale: 1.0 },
+      { type: "buttressed_pillbox", x: 1.5, z: -10.0, rotDeg: 10, scale: 1.0 },
+      { type: "aa_emplacement", x: 11.0, z: -6.5, rotDeg: -25, scale: 1.0 },
+      { type: "infantry_command", x: -0.5, z: 1.2, rotDeg: 20, scale: 1.05 }
+    ],
+    pts: [
+      { x: -16.0, z: -2.0, mode: "auto" },
+      { x: -7.5, z: 9.5, mode: "flak" },
+      { x: 6.5, z: 9.5, mode: "flak" },
+      { x: 16.5, z: 1.0, mode: "auto" }
+    ]
+  },
   crossroads: {
     closed: false,
     gunPit: [-9.0, -7.0],
+    bunkers: [
+      { type: "infantry_command", x: 8.5, z: -6.5, rotDeg: -30, scale: 0.95 }
+    ],
     pts: [
       { x: -13, z: -9, mode: "auto" },
       { x: 13, z: 9, mode: "auto" },
@@ -1365,6 +1939,7 @@ const PRESETS = {
   chevron: {
     closed: false,
     gunPit: [0, 4.0],
+    bunkers: [],
     pts: [
       { x: -14, z: 6, mode: "auto" },
       { x: -6.5, z: -1.5, mode: "auto" },
@@ -1376,6 +1951,9 @@ const PRESETS = {
   bastionBox: {
     closed: true,
     gunPit: [0, 0],
+    bunkers: [
+      { type: "infantry_command", x: 0, z: 0, rotDeg: 0, scale: 1.05 }
+    ],
     pts: [
       { x: -9, z: -8, mode: "flak" },
       { x: 9, z: -8, mode: "flak" },
@@ -1386,6 +1964,7 @@ const PRESETS = {
   sCurve: {
     closed: false,
     gunPit: [-7.5, 4.5],
+    bunkers: [],
     pts: [
       { x: -15, z: -6, mode: "auto" },
       { x: -7, z: -9, mode: "auto" },
@@ -1397,6 +1976,7 @@ const PRESETS = {
   star: {
     closed: true,
     gunPit: [0, 0],
+    bunkers: [],
     pts: [
       { x: 0, z: -12, mode: "flak" },
       { x: 4.5, z: -4.5, mode: "bastion" },
@@ -1411,9 +1991,11 @@ const PRESETS = {
 };
 
 let vertices = [];
+let bunkers = [];
 let isClosed = false;
 let gunPitPos = new THREE.Vector3(-6.8, 0, -1.8);
 let selectedIdx = 2;
+let selectedBunkerIdx = 0;
 let editMode = "select";
 
 const cfg = {
@@ -1551,6 +2133,16 @@ function solveAndBuildFortification() {
     fortGroup.add(buildSandbagGunPitBastion(gunPitPos));
   }
 
+  // 5B. Placed Reference Bunkers
+  for (let bi = 0; bi < bunkers.length; bi++) {
+    const b = bunkers[bi];
+    const bMesh = createBunkerMesh(b.type);
+    bMesh.position.set(b.x, 0, b.z);
+    bMesh.rotation.y = THREE.MathUtils.degToRad(b.rotDeg || 0);
+    bMesh.scale.setScalar(b.scale || 1.0);
+    fortGroup.add(bMesh);
+  }
+
   // 6. Clean Elevated Pin-Handles (never sitting on top of turrets!)
   if (cfg.showHandles) {
     const ringGeo = new THREE.TorusGeometry(0.32, 0.055, 8, 18);
@@ -1574,6 +2166,18 @@ function solveAndBuildFortification() {
       gRing.position.set(gunPitPos.x, 2.35, gunPitPos.z);
       gRing.userData = { gunPitHandle: true };
       handlesGroup.add(gRing);
+    }
+    for (let bi = 0; bi < bunkers.length; bi++) {
+      const b = bunkers[bi];
+      const isSel = bi === selectedBunkerIdx;
+      const bRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.42, 0.06, 8, 18),
+        new THREE.MeshBasicMaterial({ color: isSel ? 0xff9e3d : 0xd8a8ff })
+      );
+      bRing.rotation.x = Math.PI * 0.5;
+      bRing.position.set(b.x, 3.8 * (b.scale || 1), b.z);
+      bRing.userData = { bunkerIndex: bi };
+      handlesGroup.add(bRing);
     }
   }
 
@@ -1645,19 +2249,59 @@ function refreshOutlinerUI(nodeSummaries, edgeCount) {
   document.getElementById("statsGrid").innerHTML = `
     <div>Trench Length: <b>${totalLen.toFixed(1)} m</b></div>
     <div>Corners / Cross: <b>${cornerCount} / ${crossCount}</b></div>
-    <div>Flak Turrets: <b>${turretCount}</b></div>
+    <div>Bunkers / Flak: <b>${bunkers.length} / ${turretCount}</b></div>
     <div>Mesh Parts: <b>${meshes}</b></div>
     <div>Triangles: <b>${Math.round(tris).toLocaleString()}</b></div>
     <div>Segments: <b>${edgeCount} (${isClosed ? "Closed" : "Open"})</b></div>
   `;
+
+  // Refresh Bunkers Outliner & Inspector
+  const BUNKER_LABELS = {
+    pillbox_tier: "Tiered Pillbox",
+    buttressed_pillbox: "Buttressed Bunker",
+    aa_emplacement: "AA + Radar Pit",
+    infantry_command: "Command Bunker"
+  };
+  const bList = document.getElementById("bunkerList");
+  bList.innerHTML = "";
+  bunkers.forEach((b, bi) => {
+    const row = document.createElement("div");
+    row.className = "v-row" + (bi === selectedBunkerIdx ? " selected" : "");
+    row.innerHTML = `<span><b>B${bi + 1}</b> ${BUNKER_LABELS[b.type] || b.type}</span><span class="v-tag">${Math.round(b.rotDeg)}°</span>`;
+    row.addEventListener("click", () => {
+      selectedBunkerIdx = bi;
+      solveAndBuildFortification();
+    });
+    bList.appendChild(row);
+  });
+
+  const sb = bunkers[selectedBunkerIdx];
+  const bInfo = document.getElementById("bunkerInfo");
+  const rRot = document.getElementById("rngBunkerRot");
+  const rSc = document.getElementById("rngBunkerScale");
+  if (sb) {
+    bInfo.textContent = `B${selectedBunkerIdx + 1}: ${BUNKER_LABELS[sb.type]} (${sb.x.toFixed(1)}, ${sb.z.toFixed(1)})`;
+    rRot.value = String(sb.rotDeg);
+    rRot.disabled = false;
+    document.getElementById("valBunkerRot").textContent = `${Math.round(sb.rotDeg)}°`;
+    rSc.value = String(sb.scale);
+    rSc.disabled = false;
+    document.getElementById("valBunkerScale").textContent = `${sb.scale.toFixed(2)}x`;
+  } else {
+    bInfo.textContent = "No bunker selected — click '+ ...' above to place one.";
+    rRot.disabled = true;
+    rSc.disabled = true;
+  }
 }
 
 function loadPreset(name) {
   const p = PRESETS[name] || PRESETS.reference;
   vertices = p.pts.map((pt) => ({ ...pt }));
+  bunkers = (p.bunkers || []).map((b) => ({ ...b }));
   isClosed = !!p.closed;
   gunPitPos.set(p.gunPit[0], 0, p.gunPit[1]);
   selectedIdx = Math.min(2, vertices.length - 1);
+  selectedBunkerIdx = bunkers.length > 0 ? 0 : -1;
   document.getElementById("toggleClosedBtn").textContent = isClosed ? "Closed Loop" : "Open Line";
   document.getElementById("toggleClosedBtn").classList.toggle("active", isClosed);
   for (const b of document.querySelectorAll("#topBar .pill")) {
@@ -1691,6 +2335,10 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     viewport.classList.add("mode-drag");
     if (ud.gunPitHandle) {
       dragging = { type: "gunpit" };
+    } else if (ud.bunkerIndex !== undefined) {
+      selectedBunkerIdx = ud.bunkerIndex;
+      dragging = { type: "bunker", index: ud.bunkerIndex };
+      solveAndBuildFortification();
     } else if (ud.vertexIndex !== undefined) {
       selectedIdx = ud.vertexIndex;
       dragging = { type: "vertex", index: ud.vertexIndex };
@@ -1724,6 +2372,9 @@ window.addEventListener("pointermove", (e) => {
     if (dragging.type === "vertex") {
       vertices[dragging.index].x = x;
       vertices[dragging.index].z = z;
+    } else if (dragging.type === "bunker") {
+      bunkers[dragging.index].x = x;
+      bunkers[dragging.index].z = z;
     } else if (dragging.type === "gunpit") {
       gunPitPos.set(x, 0, z);
     }
@@ -1853,7 +2504,41 @@ window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-loadPreset("reference");
+document.getElementById("bunkerAddBtns").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-add-bunker]");
+  if (!btn) return;
+  const offset = bunkers.length * 2.6;
+  bunkers.push({
+    type: btn.dataset.addBunker,
+    x: ((offset % 14) - 5),
+    z: -4 - Math.floor(bunkers.length / 4) * 5,
+    rotDeg: 0,
+    scale: 1.0
+  });
+  selectedBunkerIdx = bunkers.length - 1;
+  solveAndBuildFortification();
+});
+
+document.getElementById("rngBunkerRot").addEventListener("input", (e) => {
+  if (!bunkers[selectedBunkerIdx]) return;
+  bunkers[selectedBunkerIdx].rotDeg = Number(e.target.value);
+  solveAndBuildFortification();
+});
+
+document.getElementById("rngBunkerScale").addEventListener("input", (e) => {
+  if (!bunkers[selectedBunkerIdx]) return;
+  bunkers[selectedBunkerIdx].scale = Number(e.target.value);
+  solveAndBuildFortification();
+});
+
+document.getElementById("deleteBunkerBtn").addEventListener("click", () => {
+  if (selectedBunkerIdx < 0 || selectedBunkerIdx >= bunkers.length) return;
+  bunkers.splice(selectedBunkerIdx, 1);
+  selectedBunkerIdx = bunkers.length > 0 ? Math.min(selectedBunkerIdx, bunkers.length - 1) : -1;
+  solveAndBuildFortification();
+});
+
+loadPreset("fortress");
 
 function animate() {
   requestAnimationFrame(animate);

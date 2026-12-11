@@ -17,7 +17,7 @@ registerHooks({
 });
 
 const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-for (const id of ["viewport", "topBar", "leftOutliner", "rightInspector", "vertexList", "cornerModeSelect", "statsGrid", "exportGlbBtn", "chkHandles"]) {
+for (const id of ["viewport", "topBar", "leftOutliner", "rightInspector", "vertexList", "bunkerList", "bunkerAddBtns", "cornerModeSelect", "statsGrid", "exportGlbBtn", "chkHandles"]) {
   if (!html.includes(`id="${id}"`)) throw new Error(`Missing DOM id="${id}"`);
 }
 
@@ -29,7 +29,7 @@ const makeEl = () => ({
   style: {}, classList: { toggle: noop, add: noop, remove: noop },
   addEventListener: noop, querySelectorAll: () => [],
   appendChild: noop, innerHTML: "", textContent: "", value: "1.10", disabled: false,
-  getContext: () => ({ fillRect: noop, beginPath: noop, arc: noop, fill: noop, moveTo: noop, lineTo: noop, stroke: noop, fillStyle: "", strokeStyle: "", lineWidth: 1 }),
+  getContext: () => ({ fillRect: noop, clearRect: noop, fillText: noop, beginPath: noop, arc: noop, fill: noop, moveTo: noop, lineTo: noop, stroke: noop, fillStyle: "", strokeStyle: "", lineWidth: 1, font: "", textAlign: "", textBaseline: "" }),
   width: 256, height: 256
 });
 
@@ -107,11 +107,21 @@ try {
     let turrets = 0;
     let turretClearFail = 0;
     let eagles = 0;
+    let bunkersFound = new Set();
+    let skulls = 0;
+    let radar = 0;
+    let quadTurret = 0;
 
     fortGroup.traverse((o) => {
       if (o.name === "Corner_Bastion_Junction") corners++;
       if (o.name === "Crossroads_Junction") crossroads++;
       if (o.name === "Imperial_Aquila_Relief") eagles++;
+      if (["Tiered_Pillbox_Bunker", "Buttressed_Bunker", "AA_Radar_Emplacement", "Infantry_Command_Bunker"].includes(o.name)) {
+        bunkersFound.add(o.name);
+      }
+      if (o.name === "Skull_Medallion") skulls++;
+      if (o.name === "Radar_Dish_Array") radar++;
+      if (o.name === "Twin_Linked_Quad_Turret") quadTurret++;
       if (o.name === "Twin_Autocannon_Emplacement") {
         turrets++;
         // Verify turret barrel cradle sits clearly above lowered embrasure sill (wallH - 0.48 + floorH)!
@@ -141,7 +151,12 @@ try {
     if (tc.name.includes("crossroads") || tc.name.includes("bowtie")) {
       if (crossroads < 1) throw new Error(`${tc.name}: expected crossroads junction >= 1, got ${crossroads}`);
     }
-    console.log(`[OK] ${tc.name.padEnd(22)} | meshes=${meshCount} | corners=${corners} | crossroads=${crossroads} | turrets=${turrets} | eagles=${eagles} | inverted=0`);
+    if (tc.name === "preset:fortress") {
+      if (bunkersFound.size !== 4 || skulls < 8 || radar < 1 || quadTurret < 1) {
+        throw new Error(`fortress missing bunkers/details: bunkers=${[...bunkersFound].join(",")}, skulls=${skulls}, radar=${radar}, quad=${quadTurret}`);
+      }
+    }
+    console.log(`[OK] ${tc.name.padEnd(22)} | meshes=${meshCount} | corners=${corners} | cross=${crossroads} | bunkers=${bunkersFound.size} | turrets=${turrets} | eagles=${eagles} | inverted=0`);
   }
   console.log("ALL PLANAR INTERSECTING FORTIFICATION TESTS PASSED!");
 } finally {
