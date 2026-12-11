@@ -1,19 +1,17 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/OrbitControls.js";
-import { createCentipedeWorld } from "./worlds/centipede.js";
-import { createMantaWorld } from "./worlds/manta.js";
-import { createArmadilloWorld } from "./worlds/armadillo.js";
-import { createKrakenWorld } from "./worlds/kraken.js";
-import { createSwarmWorld } from "./worlds/swarm.js";
+import { createAntlionWorld } from "./worlds/antlion.js";
+import { createShrimpWorld } from "./worlds/shrimp.js";
+import { createStagBeetleWorld } from "./worlds/stagbeetle.js";
+import { createPelicanWorld } from "./worlds/pelican.js";
 import { createScorpionWorld } from "./worlds/scorpion.js";
 
 const WORLD_FACTORIES = [
-  { key: "centipede", label: "1 · Rail-Centipede", create: createCentipedeWorld },
-  { key: "manta", label: "2 · Abyssal Manta", create: createMantaWorld },
-  { key: "armadillo", label: "3 · Siege Armadillo", create: createArmadilloWorld },
-  { key: "kraken", label: "4 · Plasma Kraken", create: createKrakenWorld },
-  { key: "swarm", label: "5 · Clockwork Swarm", create: createSwarmWorld },
-  { key: "scorpion", label: "6 · Twin-Tail Scorpion", create: createScorpionWorld }
+  { key: "antlion", label: "1 · Antlion Dredger", create: createAntlionWorld },
+  { key: "shrimp", label: "2 · Pistol Shrimp", create: createShrimpWorld },
+  { key: "stagbeetle", label: "3 · Stag Beetle", create: createStagBeetleWorld },
+  { key: "pelican", label: "4 · Pelican / Heron", create: createPelicanWorld },
+  { key: "scorpion", label: "5 · Emperor Scorpion", create: createScorpionWorld }
 ];
 
 const viewport = document.getElementById("viewport");
@@ -75,7 +73,7 @@ let lastTrackedFocus = null;
 const keysDown = new Set();
 
 let activeWorld = null;
-let activeKey = "centipede";
+let activeKey = "antlion";
 let params = {};
 let paused = false;
 let targetOverride = null;
@@ -312,7 +310,7 @@ renderer.domElement.addEventListener("wheel", (e) => {
 
 window.addEventListener("keydown", (e) => {
   keysDown.add(e.code);
-  if (e.key >= "1" && e.key <= "6") {
+  if (e.key >= "1" && e.key <= String(WORLD_FACTORIES.length)) {
     selectWorld(WORLD_FACTORIES[Number(e.key) - 1].key);
   } else if (e.key === "h" || e.key === "H") {
     toggleHudBtn.click();
@@ -332,7 +330,7 @@ window.addEventListener("resize", () => {
 });
 
 const urlParams = new URLSearchParams(window.location.search);
-const initialWorld = urlParams.get("world") || "scorpion";
+const initialWorld = urlParams.get("world") || "antlion";
 buildWorldPills();
 selectWorld(initialWorld);
 

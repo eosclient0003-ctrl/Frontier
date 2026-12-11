@@ -15,19 +15,17 @@ registerHooks({
   }
 });
 
-const { createCentipedeWorld } = await import("./src/worlds/centipede.js");
-const { createMantaWorld } = await import("./src/worlds/manta.js");
-const { createArmadilloWorld } = await import("./src/worlds/armadillo.js");
-const { createKrakenWorld } = await import("./src/worlds/kraken.js");
-const { createSwarmWorld } = await import("./src/worlds/swarm.js");
+const { createAntlionWorld } = await import("./src/worlds/antlion.js");
+const { createShrimpWorld } = await import("./src/worlds/shrimp.js");
+const { createStagBeetleWorld } = await import("./src/worlds/stagbeetle.js");
+const { createPelicanWorld } = await import("./src/worlds/pelican.js");
 const { createScorpionWorld } = await import("./src/worlds/scorpion.js");
 
 const FACTORIES = [
-  createCentipedeWorld,
-  createMantaWorld,
-  createArmadilloWorld,
-  createKrakenWorld,
-  createSwarmWorld,
+  createAntlionWorld,
+  createShrimpWorld,
+  createStagBeetleWorld,
+  createPelicanWorld,
   createScorpionWorld
 ];
 
@@ -82,16 +80,41 @@ for (const createFn of FACTORIES) {
   if (!slowMetric || slowMetric[1].includes("(0 hits)")) {
     throw new Error(`Expected creature in ${world.meta.id} to attack & slow cars, got ${JSON.stringify(lastOut.metrics)}`);
   }
+
+  // Audit all meshes in the scene for non-finite vertices/tangents and triangle counts
+  let meshes = 0, tris = 0, badVerts = 0, badTan = 0;
+  world.scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    meshes++;
+    const g = obj.geometry;
+    const pos = g.attributes.position;
+    if (pos) {
+      for (let i = 0; i < pos.count; i++) {
+        if (!Number.isFinite(pos.getX(i)) || !Number.isFinite(pos.getY(i)) || !Number.isFinite(pos.getZ(i))) badVerts++;
+      }
+      tris += g.index ? g.index.count / 3 : pos.count / 3;
+    }
+    const tan = g.attributes.tangent;
+    if (tan) {
+      for (let i = 0; i < tan.count; i++) {
+        if (!Number.isFinite(tan.getX(i)) || !Number.isFinite(tan.getY(i)) || !Number.isFinite(tan.getZ(i)) || !Number.isFinite(tan.getW(i))) badTan++;
+      }
+    }
+  });
+  if (badVerts > 0 || badTan > 0) {
+    throw new Error(`Geometry corruption in ${world.meta.id}: badVerts=${badVerts}, badTan=${badTan}`);
+  }
+
   world.dispose();
   if (maxMove > 1.5) {
     throw new Error(`Motion snap detected in ${world.meta.id}: maxFocusStep=${maxMove.toFixed(2)}m`);
   }
   console.log(
-    `[OK] ${world.meta.name.padEnd(32)} | env="${world.meta.environmentName}" | maxStep=${maxMove.toFixed(2)}m | ${slowMetric[0]}=${slowMetric[1]} | ${wreckMetric?.[0]}=${wreckMetric?.[1]}`
+    `[OK] ${world.meta.name.padEnd(28)} | ${meshes} meshes (${Math.round(tris)} tris) | maxStep=${maxMove.toFixed(2)}m | ${slowMetric[0]}=${slowMetric[1]} | ${wreckMetric?.[0]}=${wreckMetric?.[1]}`
   );
 }
 
-if (envNames.size !== 6) {
-  throw new Error(`Expected 6 unique environment names, got ${envNames.size}`);
+if (envNames.size !== FACTORIES.length) {
+  throw new Error(`Expected ${FACTORIES.length} unique environment names, got ${envNames.size}`);
 }
-console.log("ALL 6 PROCEDURAL CREATURE WORLDS VALIDATED SUCCESSFULLY!");
+console.log(`ALL ${FACTORIES.length} SCULPTED CREATURE WORLDS VALIDATED SUCCESSFULLY!`);

@@ -380,7 +380,7 @@ export function createScorpionWorld(seed = 1) {
   return {
     meta: {
       id: "scorpion",
-      name: "6 · Mecha Emperor Scorpion",
+      name: "5 · Mecha Emperor Scorpion",
       subtitle: "Sculpted 300+ Part Titanium Chassis · 8x 7-Link Legs · Harpoon Pods & Mag-Lock Mortar",
       environmentName: "Industrial Basalt Proving Ground",
       howItWorks: "Built on the Emperor Scorpion anatomy: pincers replaced with Harpoon-Winch pods firing steel cables (16% speed) and tail tip replaced with an IK-aimed Mag-Lock Mortar launching road-brake mines (18% speed).",
