@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Procedural Creature Menagerie — 6 Environments &amp; Kinematic Rigs</title>
+<style>
+  :root {
+    --panel-bg: rgba(18, 20, 24, 0.84);
+    --panel-border: rgba(255, 255, 255, 0.12);
+    --text-main: #eef1f5;
+    --text-dim: #9aa3b2;
+    --accent: #e59c44;
+    --accent-bg: rgba(229, 156, 68, 0.22);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #0d0f13;
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: var(--text-main);
+  }
+  #viewport { position: fixed; inset: 0; width: 100vw; height: 100vh; cursor: crosshair; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  #worldPills {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 25;
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+    max-width: calc(100vw - 380px);
+    padding: 6px 8px;
+    background: var(--panel-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--panel-border);
+    border-radius: 999px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    transition: opacity 0.22s ease, transform 0.22s ease;
+  }
+  .pill-btn {
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-dim);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }
+  .pill-btn:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.10); }
+  .pill-btn.active {
+    color: #fff8ef;
+    background: var(--accent-bg);
+    border-color: var(--accent);
+  }
+
+  #hud {
+    position: fixed; top: 14px; left: 14px; z-index: 20;
+    width: 316px; max-height: calc(100vh - 28px); overflow-y: auto;
+    padding: 14px 16px;
+    background: var(--panel-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+    transition: opacity 0.22s ease, transform 0.22s ease;
+  }
+  body.clean-view #hud, body.clean-view #worldPills, body.clean-view #hintBar {
+    opacity: 0; pointer-events: none; transform: translateY(-8px);
+  }
+  .hud-title { font-size: 14px; font-weight: 700; color: #f6f8fb; margin-bottom: 3px; }
+  .hud-sub { font-size: 11px; color: var(--text-dim); line-height: 1.38; margin-bottom: 8px; }
+  .env-badge {
+    display: inline-block;
+    font-size: 10.5px; font-weight: 600; color: #f4c686;
+    background: rgba(229, 156, 68, 0.12);
+    border: 1px solid rgba(229, 156, 68, 0.28);
+    border-radius: 6px; padding: 4px 8px; margin-bottom: 10px;
+  }
+  .sec-label {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; color: #c7cfd9;
+    margin: 10px 0 6px; padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .control-row {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: var(--text-dim); margin-bottom: 2px;
+  }
+  .control-row .val { color: var(--text-main); font-weight: 600; font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; margin: 2px 0 7px; accent-color: var(--accent); cursor: pointer; height: 4px; }
+
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
+  .btn-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+  button.ctrl-btn {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-main);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 7px; padding: 6px 8px;
+    font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.15s ease;
+  }
+  button.ctrl-btn:hover { background: rgba(255, 255, 255, 0.12); }
+  button.ctrl-btn.active { background: var(--accent-bg); border-color: var(--accent); color: #fff8ef; }
+  button.ctrl-btn.primary {
+    grid-column: span 2;
+    background: rgba(229, 156, 68, 0.24);
+    border-color: rgba(229, 156, 68, 0.58);
+  }
+
+  .telemetry {
+    margin-top: 10px; padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 11px; color: var(--text-dim);
+  }
+  .tel-status { color: #ffd48a; font-weight: 700; margin-bottom: 6px; font-size: 11.5px; }
+  .tel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+  .tel-grid b { color: var(--text-main); font-variant-numeric: tabular-nums; }
+  .how-box {
+    margin: 8px 0 6px; padding: 7px 9px; border-radius: 7px;
+    background: rgba(255, 255, 255, 0.04); border-left: 2px solid var(--accent);
+    font-size: 11px; line-height: 1.38; color: #d9dee7;
+  }
+  .convoy-bars {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px;
+    margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 10.5px; font-variant-numeric: tabular-nums;
+  }
+  .cbar-row { display: flex; align-items: center; gap: 5px; }
+  .cbar-track { flex: 1; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.10); overflow: hidden; }
+  .cbar-fill { height: 100%; border-radius: 3px; transition: width 0.08s linear; }
+
+  #toggleHudBtn {
+    position: fixed; top: 14px; right: 14px; z-index: 30;
+    background: var(--panel-bg); color: var(--text-main);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px; padding: 7px 11px; font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  #hintBar {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 20;
+    padding: 6px 14px; border-radius: 999px;
+    background: var(--panel-bg); border: 1px solid var(--panel-border);
+    font-size: 11px; color: var(--text-dim); white-space: nowrap;
+  }
+  @media (max-width: 960px) {
+    #worldPills { top: auto; bottom: 46px; max-width: calc(100vw - 24px); border-radius: 14px; }
+    #hud { width: 278px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.min.js",
+    "three/addons/": "./vendor/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="viewport"></div>
+
+<div id="worldPills"></div>
+<button id="toggleHudBtn" title="Toggle HUD (H)">Hide HUD (H)</button>
+
+<div id="hud">
+  <div class="hud-title" id="creatureTitle">1 · Mechanical Rail-Centipede</div>
+  <div class="hud-sub" id="creatureSub"></div>
+  <div class="env-badge" id="envBadge"></div>
+  <div class="how-box" id="howBox"></div>
+
+  <div class="sec-label">Procedural Rig Controls</div>
+  <div id="dynamicControls"></div>
+
+  <div class="btn-row">
+    <button class="ctrl-btn primary" id="actionBtn">Trigger Action (Space)</button>
+    <button class="ctrl-btn" id="pauseBtn">Pause</button>
+    <button class="ctrl-btn" id="resetBtn">Reset Biome</button>
+  </div>
+
+  <div class="sec-label">Unreal-Style Camera</div>
+  <div class="btn-row-3" id="camButtons">
+    <button class="ctrl-btn active" data-cam="freelook">UE Freelook</button>
+    <button class="ctrl-btn" data-cam="chase">Free Orbit</button>
+    <button class="ctrl-btn" data-cam="drive">Drive Car #1</button>
+  </div>
+  <div class="btn-row" style="margin-top:6px;">
+    <button class="ctrl-btn" id="focusBtn" style="grid-column: span 2;">Focus Creature (F) · Fly: <span id="flySpeedVal">52 m/s</span></button>
+  </div>
+
+  <div class="telemetry">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span class="tel-status" id="telStatus">Initializing...</span>
+      <b id="telFps">60 FPS</b>
+    </div>
+    <div class="tel-grid" id="telGrid"></div>
+    <div class="convoy-bars" id="convoyBars"></div>
+  </div>
+</div>
+
+<div id="hintBar">UE Freelook: Drag Look + WASD/QE Fly + Shift Boost + Wheel Speed · F Focus · Arrows Drive Car #1 · 1–6 Biomes · Space Attack · H Hide UI</div>
+
+<script type="module" src="./src/app.js"></script>
+</body>
+</html>

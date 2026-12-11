@@ -51,7 +51,9 @@ export const GlyphPaths = {
     SplitFault: '<path d="M3 19L5.5 7 11.5 4.5 9.8 10.2l2.1 2.1L9.5 19z"/><path d="M14.5 5.5L20 8.5 21 19.5h-7.5l2.2-6.2-2.1-2.1z"/><path d="M13 2.5l-2.5 19" stroke-dasharray="2 2"/>',
     Boolean:   '<circle cx="9.2" cy="11.2" r="5.8"/><circle cx="14.8" cy="12.8" r="5.8" stroke-dasharray="2.4 2"/>',
     Crystal:   '<path d="M12 2.5 18.2 7.2v9.6L12 21.5 5.8 16.8V7.2z"/><path d="M12 2.5v19M5.8 7.2 12 10.4l6.2-3.2M5.8 16.8 12 13.6l6.2 3.2"/>',
-    LinearDike:'<path d="M2.5 19.5 6.2 6.8 12.4 4.2l3.4 2.4 5.7 12.9z"/><path d="M12.4 4.2 9.4 19.5M15.8 6.6 13.8 19.5"/>'
+    LinearDike:'<path d="M2.5 19.5 6.2 6.8 12.4 4.2l3.4 2.4 5.7 12.9z"/><path d="M12.4 4.2 9.4 19.5M15.8 6.6 13.8 19.5"/>',
+    Wind:      '<path d="M3 8h11a2.5 2.5 0 1 0-2.4-3M3 13h15a2.5 2.5 0 1 1-2.4 3M3 18h7a2 2 0 1 1-1.9 2.5"/>',
+    Compass:   '<circle cx="12" cy="12" r="9"/><polygon points="15.5,8.5 13.2,13.2 8.5,15.5 10.8,10.8"/>'
 };
 
 export function ConstructGlyph(Name, ClassName = 'glyph')

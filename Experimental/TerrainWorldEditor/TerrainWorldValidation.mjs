@@ -90,9 +90,43 @@ import {
     pickRock2LayerAtRay,
     packRock2StackGpuBuffers,
     bakeRock2StackQefMesh,
+    bakeRock2SimQefMesh,
     serializeRock2Document,
-    deserializeRock2Document
+    deserializeRock2Document,
+    ROCK2_SIM_LAYER_CATALOG,
+    ROCK2_SIM_WIND_PRESETS,
+    buildRock2SimPresetLayers,
+    createRock2SimLayer
 } from './Engine/RockCliff/RockFormationStackEngine.js';
+import {
+    scalarField3D_5079,
+    computeSdfMeshBounds,
+    erodeSdfWithWind,
+    Rock2WindSimSession
+} from './Engine/RockCliff/SdfWindErosionEngine.js';
+import {
+    WIND_SHIFT_MODES,
+    effectiveWindAzimuthDeg,
+    windDirectionScheduleDeg,
+    describeWindRegime
+} from './Engine/RockCliff/WindRegime.js';
+import {
+    windCompassFromAzimuth,
+    azimuthForWindFromBearing,
+    windSpeedColor,
+    sampleRockWindVector3D,
+    buildRockWindVectorField3D
+} from './Engine/RockCliff/WindFieldDebug3D.js';
+import {
+    effectiveWindAzimuthDeg as refEffectiveWindAzimuthDeg,
+    windDirectionScheduleDeg as refWindDirectionScheduleDeg
+} from '../../Documentation/Plans/Reference-5079e133-TerrainStudio/src/erosion/wind-regime.js';
+import {
+    scalarField3D as refScalarField3D
+} from '../../Documentation/Plans/Reference-5079e133-TerrainStudio/src/core/spatial-noise.js';
+import {
+    erodeSdfWithWind as refErodeSdfWithWind
+} from '../../Documentation/Plans/Reference-5079e133-TerrainStudio/src/geology/sdf-erosion-suite.js';
 
 let Passed = 0;
 function Suite(Name, Fn)
@@ -3181,5 +3215,205 @@ Suite('40. RockFormation 2.0 Dedicated Weathering & Erosion Layer Stack (Separat
     }
 });
 
-console.log(`\nAll ${Passed}/40 Open-World SDF Terrain & Pure-SDF Rock Formation 1.0 + 2.0 Studio validation suites passed!`);
+// 41. RockFormation 2.0 Real-Time 5079e133 Wind Erosion Simulation & Wind Flow Debugs
+Suite('41. RockFormation 2.0 Real-Time 5079e133 Wind Erosion Simulation & Wind Flow Debugs', () =>
+{
+    // 1. Exact 5079e133 WindRegime & scalarField3D_5079 parity
+    assert.equal(WIND_SHIFT_MODES.length, 4, 'WindRegime exposes all 4 canonical shift modes');
+    for (const Mode of ['fixed', 'oscillate', 'variable', 'sectors', 'rotate'])
+    {
+        const Regime = { windAzimuth: 35, windShiftMode: Mode, windShiftRange: 65, windShiftSectors: 5, seed: 4211 };
+        assert.deepEqual(
+            windDirectionScheduleDeg(Regime),
+            refWindDirectionScheduleDeg(Regime),
+            `windDirectionScheduleDeg(${Mode}) must match 5079e133 verbatim`
+        );
+        for (const Cyc of [0, 0.25, 0.72, 1.4, 2.85])
+        {
+            const a = effectiveWindAzimuthDeg(Regime, Cyc);
+            const b = refEffectiveWindAzimuthDeg(Regime, Cyc);
+            assert.ok(Math.abs(a - b) < 1e-9, `effectiveWindAzimuthDeg(${Mode}, ${Cyc}) must match 5079e133`);
+        }
+        assert.ok(describeWindRegime(Regime).length > 5, 'describeWindRegime returns readable summary');
+    }
+
+    for (const [x, y, z, s] of [[1.23, -4.56, 7.89, 101], [-0.4, 2.7, -3.1, 4211]])
+    {
+        assert.equal(scalarField3D_5079(x, y, z, s), refScalarField3D(x, y, z, s), 'Quintic scalarField3D_5079 must match 5079e133 bit-for-bit');
+    }
+
+    // 2. Exact bit-level / volume-level parity of `erodeSdfWithWind` vs `5079e133` on identical SDF grids
+    const makeTestGrid = () =>
+    {
+        const nx = 34, ny = 28, nz = 34;
+        const h = 0.25;
+        const ox = -nx * h * 0.5, oy = -0.5, oz = -nz * h * 0.5;
+        const vals = new Float32Array(nx * ny * nz);
+        for (let iz = 0; iz < nz; iz++)
+        {
+            const wz = oz + iz * h;
+            for (let iy = 0; iy < ny; iy++)
+            {
+                const wy = oy + iy * h;
+                for (let ix = 0; ix < nx; ix++)
+                {
+                    const wx = ox + ix * h;
+                    const d = Math.hypot(wx, (wy - 1.8) * 0.9, wz) - 2.3;
+                    vals[ix + iy * nx + iz * nx * ny] = d;
+                }
+            }
+        }
+        return {
+            nx, ny, nz, gx: nx, gy: ny, gz: nz,
+            strideY: nx, strideZ: nx * ny,
+            originX: ox, originY: oy, originZ: oz,
+            voxelSize: h, values: vals
+        };
+    };
+    const makeDetRng = (seed = 777) =>
+    {
+        let st = seed >>> 0;
+        return {
+            float()
+            {
+                st = (st + 0x6D2B79F5) | 0;
+                let t = Math.imul(st ^ (st >>> 15), 1 | st);
+                t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            }
+        };
+    };
+
+    const gOur = makeTestGrid();
+    const gRef = makeTestGrid();
+    computeSdfMeshBounds(gOur);
+    computeSdfMeshBounds(gRef);
+    const windOpts = {
+        amount: 0.65,
+        particleCount: 900,
+        azimuthDeg: 35,
+        shiftMode: 'variable',
+        shiftRangeDeg: 55,
+        shiftCycles: 1.5,
+        turbulence: 0.45,
+        streamlining: 0.65,
+        sandSupply: 0.72,
+        fluting: 0.68,
+        curtainHeight: 0.42,
+        edgeProtection: 0.70,
+        groundY: 0.0,
+        seedSalt: 4211
+    };
+    const sOur = erodeSdfWithWind(gOur, { ...windOpts, rng: makeDetRng(991) });
+    const sRef = refErodeSdfWithWind(gRef, { ...windOpts, rng: makeDetRng(991) });
+
+    assert.ok(sOur.particles > 100 && sOur.abrasionEvents > 0 && sOur.erodedVolume > 0,
+        `erodeSdfWithWind must abrade bedrock (particles=${sOur.particles}, eroded=${sOur.erodedVolume.toFixed(4)})`);
+    assert.equal(sOur.particles, sRef.particles, 'Particle hit count must match 5079e133 exactly');
+    assert.equal(sOur.abrasionEvents, sRef.abrasionEvents, 'Abrasion event count must match 5079e133 exactly');
+    assert.equal(sOur.depositionEvents, sRef.depositionEvents, 'Deposition event count must match 5079e133 exactly');
+    assert.ok(Math.abs(sOur.erodedVolume - sRef.erodedVolume) < 1e-5,
+        `Eroded volume must match 5079e133 exactly (${sOur.erodedVolume} vs ${sRef.erodedVolume})`);
+
+    let maxSdfDiff = 0;
+    for (let i = 0; i < gOur.values.length; i++)
+    {
+        maxSdfDiff = Math.max(maxSdfDiff, Math.abs(gOur.values[i] - gRef.values[i]));
+    }
+    assert.ok(maxSdfDiff < 1e-5, `Simulated 3D SDF grid must match 5079e133 verbatim (maxDiff=${maxSdfDiff})`);
+
+    const shareSum = sOur.directionSectorShares.reduce((a, b) => a + b, 0);
+    assert.ok(Math.abs(shareSum - 1.0) < 0.02, `8-sector wind shares must normalize to ~1.0 (sum=${shareSum})`);
+
+    // 3. Real-Time Incremental Rock2WindSimSession + Partial Slice Packing + Direct QEF Bake
+    const Doc = createDefaultRock2Document('stack-cliff-outcrop');
+    Doc.simulationPresetId = 'utah_wind_canyon';
+    Doc.simulationStack = buildRock2SimPresetLayers('utah_wind_canyon');
+    const Comp = compileRock2Stack(Doc);
+
+    const Session = new Rock2WindSimSession();
+    Session.initFromCompiledStack(Comp, evalRock2StackSdf, 44);
+    assert.ok(Session.initialized && Session.sdf && Session.sdf.nx > 12, 'Rock2WindSimSession initializes cleanly from compiled stack');
+
+    const WParams = { ...Doc.simulationStack[0].params, targetParticles: 800 };
+    const Batch1 = Session.stepBatch(WParams, 300, Doc.simulationConfig);
+    const Batch2 = Session.stepBatch(WParams, 300, Doc.simulationConfig);
+    assert.ok(Batch1 && Batch2 && Session.particlesRun === 600, 'Incremental stepBatch accumulates grains continuously');
+    assert.ok(Session.erodedVolume > 0, 'Real-time wind session abrades rock volume');
+    assert.ok(Session.recentTrails.length > 0, 'Real-time wind session captures 3D saltation trails for Wind Debug');
+
+    const Packed = Session.packSliceRangeBuffers(0, -1);
+    let nonZeroDelta = 0;
+    for (let i = 0; i < Packed.deltaView.length; i++)
+    {
+        if (Math.abs(Packed.deltaView[i]) > 1e-4) nonZeroDelta++;
+    }
+    assert.ok(nonZeroDelta > 20, `Packed ΔSDF buffer must record signed wind carving & deposition (${nonZeroDelta} modified voxels)`);
+
+    const SimBake = bakeRock2SimQefMesh(Session, { taubinPasses: 1 });
+    assert.ok(SimBake && SimBake.mesh.positions.length > 300 && SimBake.mesh.indices.length > 300,
+        'bakeRock2SimQefMesh extracts valid manifold mesh directly from simulated SDF');
+    assert.equal(SimBake.sdfStats.meshToSdfCount, 0, 'Pure-SDF Wind Simulation QEF bake guarantees 0 Mesh->SDF');
+
+    // 4. WindFieldDebug3D 3D vector field & compass helpers
+    const CompSW = windCompassFromAzimuth(azimuthForWindFromBearing(225)); // wind FROM SW -> TOWARD NE
+    assert.equal(CompSW.fromPoint, 'SW', 'azimuthForWindFromBearing(225) resolves to FROM SW');
+    assert.equal(CompSW.towardPoint, 'NE', 'azimuthForWindFromBearing(225) resolves to TOWARD NE');
+    assert.deepEqual(windSpeedColor(0), [61, 123, 253], 'windSpeedColor(0) returns sheltered blue');
+    assert.deepEqual(windSpeedColor(1), [255, 122, 107], 'windSpeedColor(1) returns hot coral');
+
+    const Field3D = buildRockWindVectorField3D({
+        bounds: Session.sdf.meshBounds,
+        sampleGradFn: (wx, wy, wz) => Session.tool.sampleGrad(wx, wy, wz),
+        voxelSize: Session.sdf.voxelSize,
+        azimuthDeg: 35,
+        windSpeed: 0.85,
+        turbulence: 0.45,
+        streamlining: 0.72,
+        nx: 6,
+        nz: 6
+    });
+    assert.ok(Field3D.arrows.length > 15, `buildRockWindVectorField3D generates 3D exterior wind arrows (got ${Field3D.arrows.length})`);
+    const ShelteredCount = Field3D.arrows.filter(a => !a.active).length;
+    assert.ok(ShelteredCount > 0, '3D wind vector field detects leeward sheltered wake behind the rock');
+
+    // Check sampleRockWindVector3D streamlining deflection near rock surface
+    const CenterZ = 0.5 * (Session.sdf.meshBounds.minZ + Session.sdf.meshBounds.maxZ);
+    const UpwindSample = sampleRockWindVector3D(
+        { azimuthDeg: 0, windSpeed: 0.8, turbulence: 0.0, streamlining: 0.85 },
+        Session.sdf.meshBounds.minX - Session.sdf.voxelSize * 2.0,
+        0.5 * (Session.sdf.meshBounds.minY + Session.sdf.meshBounds.maxY),
+        CenterZ,
+        (wx, wy, wz) => Session.tool.sampleGrad(wx, wy, wz),
+        Session.sdf.voxelSize
+    );
+    assert.ok(Number.isFinite(UpwindSample.speed) && Math.hypot(UpwindSample.dirX, UpwindSample.dirY, UpwindSample.dirZ) > 0.99,
+        'sampleRockWindVector3D produces normalized 3D flow vectors');
+
+    // 5. JSON Document Round-Trip preserves Simulation Stack & Presets separately from Outliner & Weathering
+    const RawDoc = JSON.parse(JSON.stringify(serializeRock2Document(Doc)));
+    const RestoredDoc = deserializeRock2Document(RawDoc);
+    assert.equal(RestoredDoc.simulationPresetId, 'utah_wind_canyon', 'JSON round-trip preserves simulationPresetId');
+    assert.equal(RestoredDoc.simulationStack.length, 1, 'JSON round-trip preserves simulationStack');
+    assert.equal(RestoredDoc.simulationStack[0].params.windShiftMode, 'sectors', 'JSON round-trip preserves 5079e133 windShiftMode');
+
+    // 6. UI, Shader & Landscape Isolation Verification
+    const HtmlSrc = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+    const EditorSrc = readFileSync(new URL('./TerrainWorldEditor.js', import.meta.url), 'utf8');
+    const View2Src = readFileSync(new URL('./Engine/RockCliff/RockFormation2Viewport.js', import.meta.url), 'utf8');
+    assert.ok(HtmlSrc.includes('id="rock2-sim-btn"') && HtmlSrc.includes('id="rock2-wind-debug-btn"') && HtmlSrc.includes('data-r2panel="simulation"') && HtmlSrc.includes('Wind ΔSDF'),
+        'index.html wires Rock2 Simulation tab, Wind Debug toggle & Wind ΔSDF heatmap lens');
+    assert.ok(EditorSrc.includes('_buildRock2SimStackInspector') && EditorSrc.includes('_stepRock2SimTick'),
+        'TerrainWorldEditor.js hosts real-time Rock2 Wind Simulation inspector and RAF stepper');
+    assert.ok(View2Src.includes('uUseSimVol') && View2Src.includes('_renderWindDebugOverlay') && View2Src.includes('uploadSimVolume'),
+        'RockFormation2Viewport.js renders live simulated SDF volume, ΔSDF heatmap & 3D wind debugs');
+    for (const LandscapeFile of ['./Engine/TerrainLandformPrimitives.js', './Engine/TerrainLayerStack.js', './Engine/TerrainOceanViewport.js'])
+    {
+        const Src = readFileSync(new URL(LandscapeFile, import.meta.url), 'utf8');
+        assert.ok(!Src.includes('Rock2WindSimSession') && !Src.includes('SdfWindErosionEngine'),
+            `Landscape engine ${LandscapeFile} remains untouched (wind simulation runs on rocks only in Rock Studio 2.0)`);
+    }
+});
+
+console.log(`\nAll ${Passed}/41 Open-World SDF Terrain & Pure-SDF Rock Formation 1.0 + 2.0 Studio validation suites passed!`);
 

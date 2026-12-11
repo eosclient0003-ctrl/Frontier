@@ -61,6 +61,19 @@ import {
     packRock2WeatheringGpuBuffers
 } from './RockWeatheringStackEngine.js';
 
+import {
+    ROCK2_SIM_LAYER_CATALOG,
+    ROCK2_SIM_WIND_PRESETS,
+    getRock2SimLayerSpec,
+    getRock2SimWindPreset,
+    createDefaultRock2SimConfig,
+    createRock2SimLayer,
+    cloneRock2SimLayer,
+    buildRock2SimPresetLayers,
+    serializeRock2SimStack,
+    deserializeRock2SimStack
+} from './SdfWindErosionEngine.js';
+
 export {
     ROCK2_WEATHERING_TYPE_CODE,
     ROCK2_WEATHERING_CLIMATES,
@@ -80,7 +93,17 @@ export {
     compileRock2WeatheringStack,
     evalRock2WeatheringLayerSdf,
     evalRock2WeatheringStackSdf,
-    packRock2WeatheringGpuBuffers
+    packRock2WeatheringGpuBuffers,
+    ROCK2_SIM_LAYER_CATALOG,
+    ROCK2_SIM_WIND_PRESETS,
+    getRock2SimLayerSpec,
+    getRock2SimWindPreset,
+    createDefaultRock2SimConfig,
+    createRock2SimLayer,
+    cloneRock2SimLayer,
+    buildRock2SimPresetLayers,
+    serializeRock2SimStack,
+    deserializeRock2SimStack
 };
 
 /*==========================================================================================================================================
@@ -2286,13 +2309,18 @@ export function createDefaultRock2Document(starterId = 'stack-cliff-outcrop')
         // Dedicated Weathering & Erosion Layer Stack (completely separate from Outliner, coupled with erosion sim!)
         weatheringPresetId: 'plain',
         weatheringStack: [],
-        weatheringSim: createDefaultRock2WeatheringSim()
+        weatheringSim: createDefaultRock2WeatheringSim(),
+        // Dedicated Real-Time SDF Simulation Layer Stack (starting with 5079e133 Wind Saltation Simulation)
+        simulationPresetId: 'none',
+        simulationStack: [],
+        simulationConfig: createDefaultRock2SimConfig()
     };
 }
 
 export function serializeRock2Document(doc)
 {
     const wSerialized = serializeRock2WeatheringStack(doc.weatheringStack, doc.weatheringSim);
+    const sSerialized = serializeRock2SimStack(doc.simulationStack, doc.simulationConfig, doc.simulationPresetId);
     return {
         format: 'frontier-rockformation-2.0',
         version: 4,
@@ -2317,7 +2345,10 @@ export function serializeRock2Document(doc)
         })),
         weatheringPresetId: doc.weatheringPresetId || 'plain',
         weatheringStack: wSerialized.weatheringStack,
-        weatheringSim: wSerialized.weatheringSim
+        weatheringSim: wSerialized.weatheringSim,
+        simulationPresetId: sSerialized.simulationPresetId,
+        simulationStack: sSerialized.simulationStack,
+        simulationConfig: sSerialized.simulationConfig
     };
 }
 
@@ -2355,6 +2386,7 @@ export function deserializeRock2Document(raw)
 
     if (layers.length === 0) return createDefaultRock2Document();
     const wDeserialized = deserializeRock2WeatheringStack(raw.weatheringStack, raw.weatheringSim);
+    const sDeserialized = deserializeRock2SimStack(raw.simulationStack, raw.simulationConfig, raw.simulationPresetId);
     return {
         format: 'frontier-rockformation-2.0',
         version: 4,
@@ -2366,7 +2398,10 @@ export function deserializeRock2Document(raw)
         layers,
         weatheringPresetId: raw.weatheringPresetId || (wDeserialized.weatheringStack.length ? 'custom' : 'plain'),
         weatheringStack: wDeserialized.weatheringStack,
-        weatheringSim: wDeserialized.weatheringSim
+        weatheringSim: wDeserialized.weatheringSim,
+        simulationPresetId: sDeserialized.simulationPresetId,
+        simulationStack: sDeserialized.simulationStack,
+        simulationConfig: sDeserialized.simulationConfig
     };
 }
 
@@ -8164,3 +8199,13 @@ export function bakeRock2StackQefMesh(compiledStack, options = {})
         }
     };
 }
+
+export function bakeRock2SimQefMesh(simSession, options = {})
+{
+    if (!simSession || !simSession.initialized || typeof simSession.bakeQefMesh !== 'function')
+    {
+        return null;
+    }
+    return simSession.bakeQefMesh(options);
+}
+

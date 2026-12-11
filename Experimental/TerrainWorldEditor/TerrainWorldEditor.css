@@ -5,7 +5,7 @@
    Obsidian #0b0b0b shell, floating 22px charcoal panels (#121212), trapezoidal tabs, #eff4cf lime-cream highlights,
    ControlPanel::SliderPill (92px scrubbable value-pill + spherical thumb), KPI trio, and floating viewport tool rails. */
 
-@import url("../SdfSculptEditor/SdfSculptEditor.css");
+@import url("../SdfSculptEditor/SdfSculptEditor.css?v=20261210a");
 
 /* Fix @font-face paths relative to TerrainWorldEditor/ */
 @font-face {
@@ -1250,7 +1250,7 @@ body.ws-rock2 .landform-stage-bar {
 ========================================================================================================================================== */
 .rock2-panel-tabs {
     display: none;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr;
     gap: 5px;
     padding: 0 12px 10px;
 }
@@ -1443,6 +1443,183 @@ body.ws-rock2 .rock2-panel-tabs {
     gap: 6px;
     margin: 6px 0 8px;
 }
+
+/* ==========================================================================================================================================
+   ROCKFORMATION 2.0 · REAL-TIME 5079e133 WIND SIMULATION & FLOW DEBUG UI
+========================================================================================================================================== */
+.rock2-panel-tab[data-r2panel="simulation"].active {
+    color: #bae6fd;
+    border-color: rgba(122, 184, 255, 0.68);
+    background: rgba(56, 189, 248, 0.16);
+}
+.r2-sim-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.24);
+    color: #7dd3fc;
+    font-size: 10px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+.fracture-pill-btn.sim-stack-pill {
+    border-color: rgba(122, 184, 255, 0.42);
+    color: #bae6fd;
+}
+.fracture-pill-btn.sim-stack-pill.active,
+.fracture-pill-btn.sim-stack-pill:hover {
+    background: rgba(56, 189, 248, 0.22);
+    border-color: rgba(122, 184, 255, 0.85);
+    color: #e0f2fe;
+}
+.fracture-pill-btn.wind-debug-pill {
+    border-color: rgba(101, 230, 178, 0.42);
+    color: #a7f3d0;
+}
+.fracture-pill-btn.wind-debug-pill.active,
+.fracture-pill-btn.wind-debug-pill:hover {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: rgba(101, 230, 178, 0.85);
+    color: #ecfdf5;
+}
+
+.rock2-sim-transport {
+    display: grid;
+    grid-template-columns: 1.25fr 0.85fr 0.85fr 0.85fr;
+    gap: 5px;
+    margin: 4px 0 8px;
+}
+.rock2-sim-transport .button.playing {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: rgba(52, 211, 153, 0.78);
+    color: #d1fae5;
+}
+
+.rock2-sim-progress-bar {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    margin-bottom: 6px;
+}
+.rock2-sim-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #38bdf8, #65e6b2, #ffd166);
+    border-radius: 999px;
+    transition: width 0.08s linear;
+}
+
+.rock2-sim-telemetry {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+    margin-bottom: 8px;
+}
+.rock2-sim-stat {
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.025);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.rock2-sim-stat span {
+    font-size: 9.5px;
+    color: #9ca3af;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.rock2-sim-stat strong {
+    font-size: 11.5px;
+    color: #e2e8f0;
+    font-variant-numeric: tabular-nums;
+}
+
+.rock2-sim-preset-btn:hover {
+    border-color: rgba(122, 184, 255, 0.55) !important;
+    background: rgba(56, 189, 248, 0.10) !important;
+}
+.rock2-sim-preset-btn.active {
+    border-color: rgba(122, 184, 255, 0.85) !important;
+    background: rgba(56, 189, 248, 0.17) !important;
+    color: #e0f2fe !important;
+}
+.rock2-sim-preset-btn.active span {
+    color: #7dd3fc !important;
+}
+
+.rock2-sim-card.selected {
+    border-color: rgba(122, 184, 255, 0.85);
+    background: rgba(56, 189, 248, 0.13);
+}
+.rock2-sim-card:hover {
+    border-color: rgba(122, 184, 255, 0.45);
+    background: rgba(56, 189, 248, 0.07);
+}
+
+.rock2-wind-compass-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 5px 0 8px;
+}
+.rock2-wind-compass-btn {
+    flex: 1 0 18%;
+    padding: 4px 0;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.03);
+    color: #cbd5e1;
+    font-size: 10px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: center;
+}
+.rock2-wind-compass-btn:hover,
+.rock2-wind-compass-btn.active {
+    border-color: rgba(122, 184, 255, 0.78);
+    background: rgba(56, 189, 248, 0.18);
+    color: #e0f2fe;
+}
+
+.rock2-wind-sectors {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 3px;
+    align-items: end;
+    height: 38px;
+    padding: 6px 6px 4px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(12, 15, 20, 0.75);
+    margin: 6px 0;
+}
+.rock2-wind-sector-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    height: 100%;
+    gap: 2px;
+}
+.rock2-wind-sector-bar {
+    width: 100%;
+    min-height: 2px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #7dd3fc, #38bdf8);
+}
+.rock2-wind-sector-lbl {
+    font-size: 8px;
+    color: #94a3b8;
+    line-height: 1;
+}
+
 
 
 
