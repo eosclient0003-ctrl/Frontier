@@ -228,7 +228,7 @@
     <button class="btn" data-path="spline">Smooth Spline</button>
   </div>
   <label style="display:block;font-size:11px;color:var(--dim);margin-bottom:6px;">
-    Gatehouse Style ("0 1" Portal):
+    Gatehouse Style (Blast Portal):
     <select id="gateStyleSelect">
       <option value="twin_tower">Twin-Tower Command Gate</option>
       <option value="gantry_arch">Heavy Gantry-Arch Gate</option>
@@ -2035,36 +2035,15 @@ function createBunkerMesh(type) {
 // ============================================================================
 // 5C. BRUTALIST FORTRESS PERIMETER WALL, WATCHTOWERS & "0 1" BLAST GATEHOUSES
 // ============================================================================
-function makeCitadelConcreteTex() {
-  const w = 256, h = 256;
-  const c = document.createElement("canvas");
-  c.width = w; c.height = h;
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "#8a9097";
-  ctx.fillRect(0, 0, w, h);
-  // Subtle matte concrete grain (clean architectural look, no noisy stripes)
-  for (let i = 0; i < 650; i++) {
-    const x = (i * 73) % w;
-    const y = (i * 137) % h;
-    ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.035)" : "rgba(0,0,0,0.04)";
-    ctx.fillRect(x, y, 4, 4);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-const citadelTex = makeCitadelConcreteTex();
 const MATS_CITADEL = {
   wall: new THREE.MeshStandardMaterial({
-    color: 0x8a9098, map: citadelTex, roughness: 0.84, metalness: 0.12
+    color: 0x8a9098, roughness: 0.84, metalness: 0.12
   }),
   trim: new THREE.MeshStandardMaterial({
-    color: 0xa4abb3, map: citadelTex, roughness: 0.72, metalness: 0.18
+    color: 0xa4abb3, roughness: 0.72, metalness: 0.18
   }),
   recess: new THREE.MeshStandardMaterial({
-    color: 0x555b63, map: citadelTex, roughness: 0.88, metalness: 0.16
+    color: 0x555b63, roughness: 0.88, metalness: 0.16
   }),
   dark: new THREE.MeshStandardMaterial({
     color: 0x2f3339, roughness: 0.80, metalness: 0.34
@@ -2080,11 +2059,11 @@ const MATS_CITADEL = {
   })
 };
 
-function makeDoorDigitMat(digit, alignRight = false) {
+function makeDoorSteelMat() {
   const c = document.createElement("canvas");
   c.width = 256; c.height = 256;
   const ctx = c.getContext("2d");
-  // Dark corrugated vertical steel blast door base
+  // Clean dark corrugated vertical steel blast door (no numbers)
   ctx.fillStyle = "#3a3f46";
   ctx.fillRect(0, 0, 256, 256);
   for (let x = 0; x < 256; x += 16) {
@@ -2094,7 +2073,6 @@ function makeDoorDigitMat(digit, alignRight = false) {
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
   }
-  // Structural top/mid/bottom steel cross-beams & rivets
   ctx.fillStyle = "#262a30";
   ctx.fillRect(0, 14, 256, 16);
   ctx.fillRect(0, 112, 256, 10);
@@ -2103,20 +2081,11 @@ function makeDoorDigitMat(digit, alignRight = false) {
   ctx.lineWidth = 4;
   ctx.strokeRect(3, 3, 250, 250);
 
-  // Stenciled white "0" or "1" near lower-center meeting seam (matching reference sheet!)
-  const tx = alignRight ? 188 : 68;
-  ctx.fillStyle = "#eef1f5";
-  ctx.font = "bold 96px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(digit, tx, 168);
-
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.60, metalness: 0.48 });
 }
-const door0RightMat = makeDoorDigitMat("0", true);
-const door1LeftMat = makeDoorDigitMat("1", false);
+const doorSteelMat = makeDoorSteelMat();
 
 /**
  * Builds a watertight mitered prism strip along segment pA -> pB with exact end miter vectors mA, mB.
@@ -2256,7 +2225,7 @@ function addWallBayDetails(grp, pos, yaw, bayLen, wallH, isSloped = false, showD
 }
 
 /**
- * Clean Trapezoidal Buttress Pier (wide base, thinner top) + 3 clean proud cylinders on base step.
+ * Clean Trapezoidal Buttress Pier (wide base, thinner top).
  */
 function addWallButtressPier(grp, pos, yaw, wallH, isSloped = false) {
   const pier = new THREE.Group();
@@ -2273,25 +2242,6 @@ function addWallButtressPier(grp, pos, yaw, wallH, isSloped = false) {
   const shaft = buildTaperedTrapezoidBox(3.52, 1.30, 1.88, 0.78, pierH - 0.40, MATS_CITADEL.wall, "PierTrap");
   shaft.position.y = 0.40;
   pier.add(shaft);
-
-  // 3. Signature Triple Cylinders standing cleanly proud along the sloped lower pier face (never buried!)
-  const cylH = Math.max(0.85, wallH * 0.36);
-  const pierSlope = Math.atan2(0.82, Math.max(1.0, pierH - 0.40));
-  const midX = 1.76 - (cylH * 0.5) * Math.tan(pierSlope) + 0.09;
-  for (const s of [-1, 1]) {
-    for (const dz of [-0.22, 0, 0.22]) {
-      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.095, cylH, 10), MATS_CITADEL.trim);
-      cyl.position.set(s * midX, 0.40 + cylH * 0.5, dz);
-      cyl.rotation.z = s * pierSlope;
-      cyl.castShadow = true;
-      pier.add(cyl);
-
-      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.108, 0.09, 10), MATS_CITADEL.dark);
-      collar.position.set(s * (midX - Math.sin(pierSlope) * (cylH * 0.42)), 0.40 + cylH * 0.90, dz);
-      collar.rotation.z = s * pierSlope;
-      pier.add(collar);
-    }
-  }
 
   if (!isSloped) {
     const pierCap = buildTaperedTrapezoidBox(2.44, 1.04, 2.66, 1.14, 0.28, MATS_CITADEL.trim, "PierCap");
@@ -2321,21 +2271,6 @@ function buildFortressWatchtower(pos, dir, wallH, heightMult = 1.24, widthScale 
   shaft.position.y = 0.48;
   grp.add(shaft);
 
-  // Clean Triple Cylinders standing proud on the lower sloped tower faces (zero clipping/burial!)
-  const cylH = wallH * 0.34;
-  const towerSlope = Math.atan2(w * 0.45, Math.max(1.0, th - 0.48));
-  const faceDist = w * 1.15 - (cylH * 0.5) * Math.tan(towerSlope) + 0.09;
-  for (const [sx, sz, isX] of [[1, 0, true], [-1, 0, true], [0, 1, false], [0, -1, false]]) {
-    for (const d of [-0.22, 0, 0.22]) {
-      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.095, cylH, 10), MATS_CITADEL.trim);
-      cyl.position.set(isX ? sx * faceDist : d, 0.48 + cylH * 0.5, isX ? d : sz * faceDist);
-      if (isX) cyl.rotation.z = sx * towerSlope;
-      else cyl.rotation.x = -sz * towerSlope;
-      cyl.castShadow = true;
-      grp.add(cyl);
-    }
-  }
-
   // 3. Stacked Overhanging Command Cap flaring wide above the thin trapezoidal neck
   const soffit = buildTaperedTrapezoidBox(w * 1.48, w * 1.48, w * 2.26, w * 2.26, 0.26, MATS_CITADEL.dark, "TowerSoffit");
   soffit.position.y = th - 0.08;
@@ -2353,29 +2288,19 @@ function buildFortressWatchtower(pos, dir, wallH, heightMult = 1.24, widthScale 
   cap2.position.y = th + 0.68;
   grp.add(cap2);
 
-  // Clean rooftop sensor cupola + mast
+  // Clean rooftop cupola
   const cupola = buildTaperedTrapezoidBox(w * 0.96, w * 0.96, w * 0.78, w * 0.78, 0.34, MATS_CITADEL.recess, "TowerCupola");
-  cupola.position.set(-0.22, th + 0.94, -0.18);
+  cupola.position.set(0, th + 0.94, 0);
   grp.add(cupola);
-
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.052, 1.85, 6), MATS.gunmetal);
-  mast.position.set(0.28, th + 1.85, 0.22);
-  grp.add(mast);
-
-  for (const dy of [0.15, 0.45, 0.72]) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.86 - dy * 0.25, 0.04, 0.04), MATS.gunmetal);
-    bar.position.set(0.28, th + 1.85 + dy, 0.22);
-    grp.add(bar);
-  }
 
   return grp;
 }
 
 /**
- * Monumental "0 1" Blast-Gate Citadel matching reference sheet 1:1:
- * - twin_tower: Tall stepped twin command towers + cantilevered mid-balconies + enclosed skybridge + mast & pennant
+ * Monumental Blast-Gate Citadel:
+ * - twin_tower: Tall stepped twin command towers + cantilevered mid-balconies + enclosed skybridge
  * - gantry_arch: Wide squat chamfered piers + 3-tier flared wing cornices + huge trapezoidal steel Gantry Arch
- * - sloped_wing: Wide portal + twin radar domes + rooftop blockhouse turrets + 12m long sloped rampart wings
+ * - sloped_wing: Wide portal + twin radar domes + rooftop blockhouse turrets + 10m long sloped rampart wings
  */
 function buildFortressGatehouse(center, dir, wallH, style, openPct = 0) {
   const grp = new THREE.Group();
@@ -2387,7 +2312,7 @@ function buildFortressGatehouse(center, dir, wallH, style, openPct = 0) {
   const doorH = wallH * 0.88;
   const slideOffset = (openPct / 100) * (portalHalfZ * 0.78);
 
-  // 1. Wide Corrugated "0 1" Sliding Blast Doors with Bold Trapezoidal Interlocking Center Teeth
+  // 1. Wide Corrugated Sliding Blast Doors with Bold Trapezoidal Interlocking Center Teeth
   const doorGroup = new THREE.Group();
   doorGroup.name = "Interlocking_Blast_Doors";
   grp.add(doorGroup);
@@ -2398,10 +2323,7 @@ function buildFortressGatehouse(center, dir, wallH, style, openPct = 0) {
     leaf.position.set(0, 0, side * (leafW * 0.50 + slideOffset));
     doorGroup.add(leaf);
 
-    // Properly oriented front (-X) & back (+X) textures so BOTH sides read "0 | 1" left-to-right!
-    const doorMats = side < 0
-      ? [door1LeftMat, door0RightMat, MATS_CITADEL.steel, MATS_CITADEL.steel, MATS_CITADEL.steel, MATS_CITADEL.steel]
-      : [door0RightMat, door1LeftMat, MATS_CITADEL.steel, MATS_CITADEL.steel, MATS_CITADEL.steel, MATS_CITADEL.steel];
+    const doorMats = [doorSteelMat, doorSteelMat, MATS_CITADEL.steel, MATS_CITADEL.steel, MATS_CITADEL.steel, MATS_CITADEL.steel];
     const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.58, doorH, leafW), doorMats);
     doorPanel.position.y = doorH * 0.5;
     doorPanel.castShadow = doorPanel.receiveShadow = true;
@@ -2453,13 +2375,6 @@ function buildFortressGatehouse(center, dir, wallH, style, openPct = 0) {
       balcony.position.set(0, wallH * 0.78, side * (portalHalfZ + 0.12));
       balcony.castShadow = true;
       grp.add(balcony);
-
-      // Fluttering signal pennant on +Z tower mast
-      if (side > 0) {
-        const flag = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, 0.72), MATS_CITADEL.trim);
-        flag.position.set(0.28, wallH * 1.58 + 2.55, side * (portalHalfZ + 1.55) + 0.56);
-        grp.add(flag);
-      }
     }
 
     // Double-decker Armored Skybridge & Enclosed Observation Gallery between the twin towers
