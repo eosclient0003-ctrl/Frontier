@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Frontier — Procedural D-Day Impenetrable Fortress &amp; Underwater Cave Labyrinth</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <!-- Loading / Regeneration Overlay -->
+    <div id="loading-overlay">
+      <div class="loader-card">
+        <div class="loader-badge" id="loader-badge">FRONTIER ENGINE · IMPENETRABLE COASTAL FORTRESS</div>
+        <h1 id="loader-title">D-Day Fortress → Colossal Destination Wall</h1>
+        <p id="loader-status">Pouring reinforced concrete walls, Czech hedgehogs, trenches &amp; octagonal radar bunkers...</p>
+        <div class="progress-track">
+          <div id="loader-bar" class="progress-fill"></div>
+        </div>
+        <div class="loader-sub" id="loader-sub">Zero Vehicles · Zero Sandbags · Pure Reinforced Concrete, Steel, Wire &amp; Giant Citadel Wall</div>
+      </div>
+    </div>
+
+    <!-- Top-left HUD + Procedural Biome Switcher + Level Length Control + Radar Minimap -->
+    <div id="hud-top">
+      <div class="brand-pill">
+        <span class="dot" id="biome-dot"></span>
+        <span class="brand-title">FRONTIER</span>
+        <span class="brand-sep">/</span>
+        <span id="zone-name">1 · Surf Obstacles &amp; Czech Hedgehogs</span>
+      </div>
+
+      <!-- Biome / Level Switcher + Procedural Level Length -->
+      <div class="biome-card">
+        <div class="biome-tabs">
+          <button class="biome-tab active" data-biome="dday">D-Day Fortress &amp; Giant Wall</button>
+          <button class="biome-tab" data-biome="underwater">Underwater Cave Labyrinth</button>
+        </div>
+        <div class="length-row">
+          <div class="length-labels">
+            <span class="length-title">PROCEDURAL LEVEL LENGTH</span>
+            <span id="length-readout">2.25x (~382 m)</span>
+          </div>
+          <div class="length-controls">
+            <input type="range" id="ctrl-length" min="1.0" max="5.0" step="0.25" value="2.25" />
+            <button id="btn-apply-length" title="Start a new seeded map at this length">Apply</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="telemetry">
+        <div><span class="label">SEED</span> <span id="hud-seed">#--------</span></div>
+        <div><span class="label">SPEED</span> <span id="hud-speed">0 km/h</span></div>
+        <div><span class="label">FLY</span> <span id="hud-fly-speed">1.4×</span></div>
+        <div><span class="label" id="hud-metric-label">DIST→WALL</span> <span id="hud-depth">0.0 m</span></div>
+        <div><span class="label">FPS</span> <span id="hud-fps">60</span></div>
+      </div>
+
+      <div class="minimap-card">
+        <div class="minimap-header">
+          <span id="minimap-title">FORTRESS RADAR · 5 GATES</span>
+          <button id="btn-regenerate" title="New seed and a distinctly different battlefield">↻ New Assault</button>
+        </div>
+        <canvas id="minimap" width="164" height="288"></canvas>
+      </div>
+    </div>
+
+    <!-- Camera & Spawn Presets Bar -->
+    <div id="presets-bar">
+      <button class="preset-btn active" data-preset="0" id="preset-0">1 · Seeded Assault Overview</button>
+      <button class="preset-btn" data-preset="1" id="preset-1">2 · Angled Strongpoint</button>
+      <button class="preset-btn" data-preset="2" id="preset-2">3 · Octagonal Bunker 22</button>
+      <button class="preset-btn" data-preset="3" id="preset-3">4 · Armored Turret Line</button>
+      <button class="preset-btn" data-preset="4" id="preset-4">5 · Floodlit Gate Line</button>
+      <button class="preset-btn spawn-btn" id="btn-cycle-spawn" title="Jump between all five floodlit fortress entrances">Next Gate (G)</button>
+      <button class="preset-btn mode-btn" id="btn-mode" title="V: switch between unrestricted Unreal FreeLook and grounded walking / driving">Cam: Unreal FreeLook (1.4x)</button>
+      <button class="preset-btn lock-btn" id="btn-pointer-lock" title="P or double-click canvas: lock mouse to look freely; Escape releases it">Lock Mouse (P)</button>
+      <button class="preset-btn" id="btn-cinematic">Auto-Tour: OFF</button>
+    </div>
+
+    <!-- Collapsible Optics & Atmosphere Controls -->
+    <aside id="controls-panel">
+      <div class="panel-header" id="panel-toggle">
+        <span id="panel-title">ATMOSPHERE &amp; LIGHTING</span>
+        <span id="panel-chevron">▾</span>
+      </div>
+      <div class="panel-body" id="panel-body">
+        <label class="ctrl-row">
+          <span>Sun Elevation</span>
+          <input type="range" id="ctrl-sun-elev" min="12" max="82" step="1" value="34" />
+        </label>
+        <label class="ctrl-row">
+          <span>Sun Azimuth</span>
+          <input type="range" id="ctrl-sun-azim" min="0" max="360" step="1" value="44" />
+        </label>
+        <label class="ctrl-row" id="row-fog-density">
+          <span>Coastal Mist / Haze</span>
+          <input type="range" id="ctrl-haze" min="0.2" max="2.2" step="0.05" value="1.0" />
+        </label>
+        <label class="ctrl-row underwater-only" style="display: none;">
+          <span>Volumetric God-Rays</span>
+          <input type="range" id="ctrl-shafts" min="0" max="2.2" step="0.05" value="1.2" />
+        </label>
+        <label class="ctrl-row underwater-only" style="display: none;">
+          <span>Chromatic Caustics</span>
+          <input type="range" id="ctrl-caustics" min="0" max="2.4" step="0.05" value="1.25" />
+        </label>
+        <label class="ctrl-row underwater-only" style="display: none;">
+          <span>Water Clarity</span>
+          <input type="range" id="ctrl-clarity" min="0.4" max="2.0" step="0.05" value="1.15" />
+        </label>
+        <label class="ctrl-row underwater-only" style="display: none;">
+          <span>Swell &amp; Kelp Surge</span>
+          <input type="range" id="ctrl-current" min="0.1" max="2.2" step="0.05" value="1.0" />
+        </label>
+        <label class="ctrl-row">
+          <span id="lbl-torch">Tactical Torch / Beams</span>
+          <input type="checkbox" id="ctrl-torch" checked />
+        </label>
+      </div>
+    </aside>
+
+    <!-- Bottom Controls Hint -->
+    <div id="controls-hint">
+      <span><kbd>RMB</kbd> Drag to Look · <kbd>P</kbd> Lock Mouse · <kbd>Esc</kbd> Release</span>
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Free Fly</span>
+      <span><kbd>Q</kbd>/<kbd>E</kbd> Down / Up</span>
+      <span><kbd>Wheel</kbd> Fly Speed · <kbd>Shift</kbd> Boost</span>
+      <span><kbd>V</kbd> Ground / FreeLook</span>
+      <span><kbd>G</kbd> Next Gate · <kbd>R</kbd> New Assault · <kbd>B</kbd> Biome · <kbd>H</kbd> Hide UI</span>
+      <span class="compact-control-hint"><kbd>RMB</kbd> Look · <kbd>WASD</kbd> Fly · <kbd>Q/E</kbd> Altitude · <kbd>Wheel</kbd> Speed · <kbd>V</kbd> Ground · <kbd>P</kbd> Lock Mouse</span>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
