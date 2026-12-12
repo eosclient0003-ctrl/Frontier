@@ -19,7 +19,7 @@ registerHooks({
 const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
 for (const id of [
   "viewport", "topBar", "leftOutliner", "rightInspector",
-  "vertexList", "bunkerList", "bunkerAddBtns", "cornerModeSelect",
+  "vertexList", "bunkerList", "bunkerAddBtns", "tankAddBtns", "cornerModeSelect",
   "wallSystemSelect", "pathModeBtns", "gateStyleSelect", "rngGateOpen", "rngCitadelH",
   "statsGrid", "exportGlbBtn", "chkHandles"
 ]) {
@@ -157,6 +157,7 @@ try {
     let wallRuns = 0;
     let watchtowers = 0;
     let gatehouses = 0;
+    let tanksFound = new Set();
 
     fortGroup.traverse((o) => {
       if (o.name === "Corner_Bastion_Junction") corners++;
@@ -167,6 +168,9 @@ try {
       if (o.name === "Fortress_Blast_Gatehouse") gatehouses++;
       if (["Tiered_Pillbox_Bunker", "Buttressed_Bunker", "AA_Radar_Emplacement", "Infantry_Command_Bunker", "Sentinel_Defense_Turret"].includes(o.name)) {
         bunkersFound.add(o.name);
+      }
+      if (["Tank_Crimson_Interceptor", "Tank_Vanguard_MBT", "Tank_Stealth_Wedge", "Tank_Rail_Striker"].includes(o.name)) {
+        tanksFound.add(o.name);
       }
       if (o.name === "Skull_Medallion") skulls++;
       if (o.name === "Radar_Dish_Array") radar++;
@@ -204,12 +208,17 @@ try {
         throw new Error(`fortress missing bunkers/turret/details: bunkers=${[...bunkersFound].join(",")}, skulls=${skulls}, radar=${radar}, quad=${quadTurret}`);
       }
     }
+    if (tc.name === "preset:armored") {
+      if (tanksFound.size !== 4) {
+        throw new Error(`armored missing tanks: found=${[...tanksFound].join(",")}`);
+      }
+    }
     if (tc.name === "preset:citadel" || tc.name.startsWith("fortress-") || tc.name.startsWith("hybrid-")) {
       if (wallRuns < 4 || watchtowers < 2 || gatehouses !== 1 || !bunkersFound.has("Sentinel_Defense_Turret")) {
         throw new Error(`${tc.name}: missing citadel structures (walls=${wallRuns}, towers=${watchtowers}, gates=${gatehouses}, bunkers=${[...bunkersFound].join(",")})`);
       }
     }
-    console.log(`[OK] ${tc.name.padEnd(28)} | meshes=${meshCount} | walls=${wallRuns} | towers=${watchtowers} | gates=${gatehouses} | bunkers=${bunkersFound.size} | inverted=0`);
+    console.log(`[OK] ${tc.name.padEnd(28)} | meshes=${meshCount} | walls=${wallRuns} | towers=${watchtowers} | gates=${gatehouses} | bunkers=${bunkersFound.size} | tanks=${tanksFound.size} | inverted=0`);
   }
   console.log("ALL PLANAR INTERSECTING FORTIFICATION TESTS PASSED!");
 } finally {
