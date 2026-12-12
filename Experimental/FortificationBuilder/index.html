@@ -2853,44 +2853,65 @@ function buildFortressWallRun(pA, mA, pB, mB, wallH, opts = {}) {
   const grp = new THREE.Group();
   grp.name = "Fortress_Wall_Segment";
 
-  const len = pA.distanceTo(pB);
-  if (len < 0.12) return grp;
+  const fullLen = pA.distanceTo(pB);
+  if (fullLen < 0.12) return grp;
 
   const hA = opts.hA ?? wallH;
   const hB = opts.hB ?? wallH;
   const isSloped = !!opts.isSloped;
 
+  const segDir = new THREE.Vector3().subVectors(pB, pA).divideScalar(fullLen);
+  const segOrtho = new THREE.Vector3(-segDir.z, 0, segDir.x).normalize();
+
+  // Optional clean setback when docking into octagonal watchtowers so walls never poke out behind angled corners!
+  const trimBodyA = Math.min(opts.trimBodyA || 0, fullLen * 0.42);
+  const trimBodyB = Math.min(opts.trimBodyB || 0, fullLen * 0.42);
+  const bA = trimBodyA > 0 ? pA.clone().addScaledVector(segDir, trimBodyA) : pA;
+  const bB = trimBodyB > 0 ? pB.clone().addScaledVector(segDir, -trimBodyB) : pB;
+  const bmA = trimBodyA > 0 ? segOrtho : mA;
+  const bmB = trimBodyB > 0 ? segOrtho : mB;
+  const len = bA.distanceTo(bB);
+  if (len < 0.10) return grp;
+
   // 1. Wide Flared Foundation Plinth & Lower Trapezoidal Batter Skirt
-  buildMiteredLayer(grp, pA, mA, pB, mB, 1.72, 1.62, 1.72, 1.62, 0, 0.36, 0, 0.36, MATS_CITADEL.dark, "WallPlinth");
-  buildMiteredLayer(grp, pA, mA, pB, mB, 1.60, 1.16, 1.60, 1.16, 0.36, Math.min(hA, hB) * 0.28 + 0.14, 0.36, Math.min(hA, hB) * 0.28 + 0.14, MATS_CITADEL.wall, "WallBatter");
+  buildMiteredLayer(grp, bA, bmA, bB, bmB, 1.72, 1.62, 1.72, 1.62, 0, 0.36, 0, 0.36, MATS_CITADEL.dark, "WallPlinth");
+  buildMiteredLayer(grp, bA, bmA, bB, bmB, 1.60, 1.16, 1.60, 1.16, 0.36, Math.min(hA, hB) * 0.28 + 0.14, 0.36, Math.min(hA, hB) * 0.28 + 0.14, MATS_CITADEL.wall, "WallBatter");
 
   // 2. Main Continuous Trapezoidal Battered Concrete Curtain Core (1.16m half-width at base -> 0.76m thin neck at top!)
-  buildMiteredLayer(grp, pA, mA, pB, mB, 1.16, 0.76, 1.16, 0.76, 0.36, hA - 0.66, 0.36, hB - 0.66, MATS_CITADEL.recess, "WallCore");
+  buildMiteredLayer(grp, bA, bmA, bB, bmB, 1.16, 0.76, 1.16, 0.76, 0.36, hA - 0.66, 0.36, hB - 0.66, MATS_CITADEL.recess, "WallCore");
 
   // 3. Dramatic Cantilevered Dark Shadow Soffit + Cornice + Open Top Rampart Walkway & Twin Parapets!
   if (!isSloped) {
-    buildMiteredLayer(grp, pA, mA, pB, mB, 0.76, 1.36, 0.76, 1.36, hA - 0.66, hA - 0.40, hB - 0.66, hB - 0.40, MATS_CITADEL.dark, "WallSoffit");
-    buildMiteredLayer(grp, pA, mA, pB, mB, 1.36, 1.30, 1.36, 1.30, hA - 0.40, hA - 0.14, hB - 0.40, hB - 0.14, MATS_CITADEL.wall, "WallCornice");
+    buildMiteredLayer(grp, bA, bmA, bB, bmB, 0.76, 1.36, 0.76, 1.36, hA - 0.66, hA - 0.40, hB - 0.66, hB - 0.40, MATS_CITADEL.dark, "WallSoffit");
+    buildMiteredLayer(grp, bA, bmA, bB, bmB, 1.36, 1.30, 1.36, 1.30, hA - 0.40, hA - 0.14, hB - 0.40, hB - 0.14, MATS_CITADEL.wall, "WallCornice");
     // Open grated walkway deck along the top of the wall
-    buildMiteredLayer(grp, pA, mA, pB, mB, 1.00, 1.00, 1.00, 1.00, hA - 0.14, hA - 0.06, hB - 0.14, hB - 0.06, MATS.grate, "WallWalkDeck");
-    // Left & Right protective trapezoidal parapet walls flanking the walkway
-    buildMiteredStrip(grp, pA, mA, pB, mB, -1.30, -0.96, -1.20, -0.98, -1.30, -0.96, -1.20, -0.98, hA - 0.14, hA + 0.56, hB - 0.14, hB + 0.56, MATS_CITADEL.trim, "WallParapet_L");
-    buildMiteredStrip(grp, pA, mA, pB, mB, 0.96, 1.30, 0.98, 1.20, 0.96, 1.30, 0.98, 1.20, hA - 0.14, hA + 0.56, hB - 0.14, hB + 0.56, MATS_CITADEL.trim, "WallParapet_R");
+    buildMiteredLayer(grp, bA, bmA, bB, bmB, 1.00, 1.00, 1.00, 1.00, hA - 0.14, hA - 0.06, hB - 0.14, hB - 0.06, MATS.grate, "WallWalkDeck");
+
+    // Parapet rails dock cleanly at the watchtower's doorway pillars without invading the bunker room
+    const trimParA = Math.min(opts.trimParapetA ?? trimBodyA, fullLen * 0.45);
+    const trimParB = Math.min(opts.trimParapetB ?? trimBodyB, fullLen * 0.45);
+    if (fullLen > trimParA + trimParB + 0.25) {
+      const ppA = trimParA > 0 ? pA.clone().addScaledVector(segDir, trimParA) : pA;
+      const ppB = trimParB > 0 ? pB.clone().addScaledVector(segDir, -trimParB) : pB;
+      const pmA = trimParA > 0 ? segOrtho : mA;
+      const pmB = trimParB > 0 ? segOrtho : mB;
+      buildMiteredStrip(grp, ppA, pmA, ppB, pmB, -1.30, -0.96, -1.20, -0.98, -1.30, -0.96, -1.20, -0.98, hA - 0.14, hA + 0.56, hB - 0.14, hB + 0.56, MATS_CITADEL.trim, "WallParapet_L");
+      buildMiteredStrip(grp, ppA, pmA, ppB, pmB, 0.96, 1.30, 0.98, 1.20, 0.96, 1.30, 0.98, 1.20, hA - 0.14, hA + 0.56, hB - 0.14, hB + 0.56, MATS_CITADEL.trim, "WallParapet_R");
+    }
   } else {
-    buildMiteredLayer(grp, pA, mA, pB, mB, 0.78, 1.06, 0.78, 1.06, hA - 0.60, hA - 0.34, hB - 0.60, hB - 0.34, MATS_CITADEL.dark, "WingSoffit");
-    buildMiteredLayer(grp, pA, mA, pB, mB, 1.06, 0.96, 1.06, 0.96, hA - 0.34, hA, hB - 0.34, hB, MATS_CITADEL.trim, "WingCap");
+    buildMiteredLayer(grp, bA, bmA, bB, bmB, 0.78, 1.06, 0.78, 1.06, hA - 0.60, hA - 0.34, hB - 0.60, hB - 0.34, MATS_CITADEL.dark, "WingSoffit");
+    buildMiteredLayer(grp, bA, bmA, bB, bmB, 1.06, 0.96, 1.06, 0.96, hA - 0.34, hA, hB - 0.34, hB, MATS_CITADEL.trim, "WingCap");
   }
 
   if (!opts.skipDetails) {
-    const dir = new THREE.Vector3().subVectors(pB, pA).divideScalar(len);
-    const yaw = Math.atan2(dir.x, dir.z);
+    const yaw = Math.atan2(segDir.x, segDir.z);
     const baySpan = isSloped ? 2.75 : 4.6;
     const bays = Math.max(1, Math.round(len / baySpan));
 
     for (let i = 1; i < bays; i++) {
       const divT = i / bays;
       const hDiv = THREE.MathUtils.lerp(hA, hB, divT);
-      const divPos = new THREE.Vector3().lerpVectors(pA, pB, divT);
+      const divPos = new THREE.Vector3().lerpVectors(bA, bB, divT);
       addWallButtressPier(grp, divPos, yaw, hDiv, isSloped);
     }
   }
@@ -2928,102 +2949,166 @@ function addWallButtressPier(grp, pos, yaw, wallH, isSloped = false) {
 }
 
 /**
- * Walk-Through Bunker Bastion Watchtower:
- * - Solid trapezoidal pedestal column up to wall walkway deck (wallH - 0.14)
- * - Open grated interior bunker deck flush with the wall's top walkway
- * - 4 corner trapezoidal pillars supporting a cantilevered bunker roof, with open walk-through
- *   passages toward every connected wall and armored firing-slit bunker walls on exterior sides!
+ * Strategic Radial Walk-Through Bunker Bastion Watchtower:
+ * - Octagonal battered pedestal column up to wall walkway deck (wallH - 0.14) so ANY incoming wall angle docks cleanly
+ * - Seamless grated interior bunker floor flush with every incoming WallWalkDeck
+ * - Structural pillars & firing-slit bunker walls placed strictly in the exterior sectors BETWEEN incoming walls,
+ *   leaving wide unobstructed walk-through portals aligned to every connected wall!
  */
 function buildFortressWatchtower(pos, dir, wallH, heightMult = 1.24, widthScale = 1.0, incDirs = null) {
   const grp = new THREE.Group();
   grp.name = "Fortress_Watchtower";
   grp.position.copy(pos);
+
   const yaw = Math.atan2(dir.x, dir.z);
-  grp.rotation.y = yaw;
-
   const deckY = wallH - 0.14;
-  const chamberTop = Math.max(deckY + 1.68, wallH * heightMult);
-  const w = 1.72 * widthScale;
+  const chamberTop = Math.max(deckY + 1.72, wallH * heightMult);
+  const R_pedBot = 2.66 * widthScale;
+  const R_pedTop = 2.24 * widthScale;
+  const R_bunker = 2.14 * widthScale;
+  const octRot = yaw + Math.PI / 8;
 
-  // 1. Wide Stepped Foundation Plinth
-  const plinth = buildTaperedTrapezoidBox(w * 2.52, w * 2.52, w * 2.38, w * 2.38, 0.48, MATS_CITADEL.dark, "TowerPlinth");
+  // 1. Octagonal Stepped Foundation Plinth
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(R_pedBot * 1.02, R_pedBot * 1.10, 0.48, 8), MATS_CITADEL.dark);
+  plinth.position.y = 0.24;
+  plinth.rotation.y = octRot;
+  plinth.castShadow = plinth.receiveShadow = true;
+  plinth.name = "TowerPlinth";
   grp.add(plinth);
 
-  // 2. Lower Trapezoidal Pedestal Column up to the walkway deck
-  const lowerShaft = buildTaperedTrapezoidBox(w * 2.30, w * 2.30, w * 1.98, w * 1.98, Math.max(0.5, deckY - 0.48), MATS_CITADEL.wall, "TowerCore");
-  lowerShaft.position.y = 0.48;
+  // 2. Octagonal Tapered Pedestal Column up to the walkway deck
+  const shaftH = Math.max(0.5, deckY - 0.48);
+  const lowerShaft = new THREE.Mesh(new THREE.CylinderGeometry(R_pedTop, R_pedBot, shaftH, 8), MATS_CITADEL.wall);
+  lowerShaft.position.y = 0.48 + shaftH * 0.5;
+  lowerShaft.rotation.y = octRot;
+  lowerShaft.castShadow = lowerShaft.receiveShadow = true;
+  lowerShaft.name = "TowerCore";
   grp.add(lowerShaft);
 
-  // 3. Open Grated Bunker Floor Deck flush with the WallWalkDeck (y = wallH - 0.14 .. wallH - 0.06)
-  const deckW = w * 1.96;
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(deckW, 0.08, deckW), MATS.grate);
+  // 3. Seamless Grated Bunker Floor Deck flush with WallWalkDeck (y = wallH - 0.14 .. wallH - 0.06)
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(R_bunker * 1.03, R_bunker * 1.03, 0.08, 16), MATS.grate);
   deck.position.y = deckY + 0.04;
   deck.receiveShadow = true;
   grp.add(deck);
 
-  // 4. Four Corner Trapezoidal Pillars leaving a wide walk-through bunker interior between them!
-  const pOff = w * 0.78;
+  // 4. Strategic Radial Placement of Pillars & Bunker Firing Walls in the Exterior Sectors Between Incoming Walls!
+  const sinY = Math.sin(yaw);
+  const cosY = Math.cos(yaw);
+  const activeInc = incDirs && incDirs.length ? incDirs : [new THREE.Vector3(sinY, 0, cosY), new THREE.Vector3(-sinY, 0, -cosY)];
+
+  // Sort unique incoming wall azimuths in [0, 2*PI)
+  const rawAngles = activeInc.map((d) => {
+    let a = Math.atan2(d.x, d.z);
+    if (a < 0) a += Math.PI * 2;
+    return a;
+  }).sort((a, b) => a - b);
+
+  const wallAngles = [];
+  for (const a of rawAngles) {
+    if (wallAngles.length === 0 || Math.abs(a - wallAngles[wallAngles.length - 1]) > 0.14) {
+      wallAngles.push(a);
+    }
+  }
+  if (wallAngles.length > 1 && (wallAngles[0] + Math.PI * 2 - wallAngles[wallAngles.length - 1]) < 0.14) {
+    wallAngles.pop();
+  }
+
   const pillarH = chamberTop - deckY;
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const col = buildTaperedTrapezoidBox(0.56 * widthScale, 0.56 * widthScale, 0.46 * widthScale, 0.46 * widthScale, pillarH, MATS_CITADEL.wall, "TowerCornerPillar");
-      col.position.set(sx * pOff, deckY, sz * pOff);
-      grp.add(col);
+  const halfAp = 0.56; // 32° half-aperture cleanly brackets ±1.15m wall parapets at R_bunker = 2.14m
+
+  const placePillarAtAngle = (ang) => {
+    const px = Math.sin(ang) * R_bunker;
+    const pz = Math.cos(ang) * R_bunker;
+    const col = buildTaperedTrapezoidBox(0.50 * widthScale, 0.50 * widthScale, 0.40 * widthScale, 0.40 * widthScale, pillarH, MATS_CITADEL.wall, "TowerCornerPillar");
+    col.position.set(px, deckY, pz);
+    col.rotation.y = ang;
+    grp.add(col);
+    return new THREE.Vector3(px, 0, pz);
+  };
+
+  for (let wi = 0; wi < wallAngles.length; wi++) {
+    const aStart = wallAngles[wi];
+    const aNext = wi + 1 < wallAngles.length ? wallAngles[wi + 1] : wallAngles[0] + Math.PI * 2;
+    const gap = aNext - aStart;
+
+    if (gap <= 0.72) continue;
+    if (gap <= 1.32) {
+      // Narrow inner angle between two close walls: single clean shared corner pillar at the bisector
+      placePillarAtAngle(aStart + gap * 0.5);
+      continue;
+    }
+
+    const sStart = aStart + halfAp;
+    const sEnd = aNext - halfAp;
+    const span = sEnd - sStart;
+    const subBays = Math.max(1, Math.round(span / 1.48));
+    const sectorPillars = [];
+
+    for (let k = 0; k <= subBays; k++) {
+      const ang = sStart + (k / subBays) * span;
+      sectorPillars.push(placePillarAtAngle(ang));
+    }
+
+    // Span armored bunker firing-slit breastworks strictly between each pair of pillars in this exterior sector
+    for (let k = 0; k < sectorPillars.length - 1; k++) {
+      const p0 = sectorPillars[k];
+      const p1 = sectorPillars[k + 1];
+      const chordVec = new THREE.Vector3().subVectors(p1, p0);
+      const chordLen = chordVec.length();
+      if (chordLen < 0.45) continue;
+      const mid = new THREE.Vector3().addVectors(p0, p1).multiplyScalar(0.5);
+      // Outward radial yaw of this bunker wall chord
+      const outYaw = Math.atan2(mid.x, mid.z);
+
+      const wallGrp = new THREE.Group();
+      wallGrp.position.set(mid.x, 0, mid.z);
+      wallGrp.rotation.y = outYaw;
+      grp.add(wallGrp);
+
+      const netSpan = Math.max(0.32, chordLen - 0.32 * widthScale);
+      const waist = buildTaperedTrapezoidBox(netSpan, 0.34, netSpan, 0.28, 0.62, MATS_CITADEL.wall, "BunkerWaist");
+      waist.position.set(0, deckY + 0.08, 0);
+      wallGrp.add(waist);
+
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(netSpan * 0.90, 0.26, 0.32), MATS_CITADEL.dark);
+      bench.position.set(0, deckY + 0.21, -0.24);
+      wallGrp.add(bench);
+
+      const browH = Math.max(0.28, pillarH - 1.16);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(netSpan, browH, 0.36), MATS_CITADEL.trim);
+      brow.position.set(0, deckY + 1.16 + browH * 0.5, 0);
+      brow.castShadow = true;
+      wallGrp.add(brow);
     }
   }
 
-  // 5. Bunker Exterior Firing-Slit Walls on closed sides vs Open Walk-Through Passages on connected wall sides
-  const sinY = Math.sin(yaw);
-  const cosY = Math.cos(yaw);
-  const faces = [
-    { lx: 0, lz: 1, rotY: 0 },
-    { lx: 0, lz: -1, rotY: Math.PI },
-    { lx: 1, lz: 0, rotY: Math.PI * 0.5 },
-    { lx: -1, lz: 0, rotY: -Math.PI * 0.5 }
-  ];
-  const activeInc = incDirs && incDirs.length ? incDirs : [new THREE.Vector3(sinY, 0, cosY), new THREE.Vector3(-sinY, 0, -cosY)];
-  const spanBetweenPillars = Math.max(0.8, pOff * 2 - 0.48 * widthScale);
-
-  for (const f of faces) {
-    const wx = f.lx * cosY + f.lz * sinY;
-    const wz = -f.lx * sinY + f.lz * cosY;
-    const isPassage = activeInc.some((d) => (d.x * wx + d.z * wz) > 0.34);
-    if (isPassage) continue;
-
-    // Exterior Bunker Wall: waist breastwork + firing slit + upper armor brow
-    const wallGrp = new THREE.Group();
-    wallGrp.rotation.y = f.rotY;
-    grp.add(wallGrp);
-
-    const waist = buildTaperedTrapezoidBox(spanBetweenPillars, 0.34, spanBetweenPillars, 0.28, 0.62, MATS_CITADEL.wall, "BunkerWaist");
-    waist.position.set(0, deckY + 0.08, pOff);
-    wallGrp.add(waist);
-
-    const bench = new THREE.Mesh(new THREE.BoxGeometry(spanBetweenPillars * 0.92, 0.26, 0.34), MATS_CITADEL.dark);
-    bench.position.set(0, deckY + 0.21, pOff - 0.26);
-    wallGrp.add(bench);
-
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(spanBetweenPillars, Math.max(0.28, pillarH - 1.16), 0.36), MATS_CITADEL.trim);
-    brow.position.set(0, deckY + 1.16 + Math.max(0.28, pillarH - 1.16) * 0.5, pOff);
-    brow.castShadow = true;
-    wallGrp.add(brow);
-  }
-
-  // 6. Stacked Overhanging Bunker Command Roof above the 4-pillar chamber
-  const soffit = buildTaperedTrapezoidBox(w * 1.92, w * 1.92, w * 2.28, w * 2.28, 0.22, MATS_CITADEL.dark, "TowerSoffit");
-  soffit.position.y = chamberTop - 0.02;
+  // 5. Stacked Overhanging Octagonal Bunker Command Roof above the walk-through chamber
+  const soffit = new THREE.Mesh(new THREE.CylinderGeometry(R_bunker * 1.24, R_bunker * 1.02, 0.22, 8), MATS_CITADEL.dark);
+  soffit.position.y = chamberTop + 0.09;
+  soffit.rotation.y = octRot;
+  soffit.castShadow = true;
+  soffit.name = "TowerSoffit";
   grp.add(soffit);
 
-  const cap1 = buildTaperedTrapezoidBox(w * 2.34, w * 2.34, w * 2.22, w * 2.22, 0.26, MATS_CITADEL.wall, "TowerCap1");
-  cap1.position.y = chamberTop + 0.20;
+  const cap1 = new THREE.Mesh(new THREE.CylinderGeometry(R_bunker * 1.20, R_bunker * 1.26, 0.26, 8), MATS_CITADEL.wall);
+  cap1.position.y = chamberTop + 0.33;
+  cap1.rotation.y = octRot;
+  cap1.castShadow = cap1.receiveShadow = true;
+  cap1.name = "TowerCap1";
   grp.add(cap1);
 
-  const cap2 = buildTaperedTrapezoidBox(w * 2.00, w * 2.00, w * 1.84, w * 1.84, 0.24, MATS_CITADEL.trim, "TowerCap2");
-  cap2.position.y = chamberTop + 0.46;
+  const cap2 = new THREE.Mesh(new THREE.CylinderGeometry(R_bunker * 0.96, R_bunker * 1.06, 0.24, 8), MATS_CITADEL.trim);
+  cap2.position.y = chamberTop + 0.58;
+  cap2.rotation.y = octRot;
+  cap2.castShadow = true;
+  cap2.name = "TowerCap2";
   grp.add(cap2);
 
-  const cupola = buildTaperedTrapezoidBox(w * 0.96, w * 0.96, w * 0.78, w * 0.78, 0.32, MATS_CITADEL.recess, "TowerCupola");
-  cupola.position.set(0, chamberTop + 0.70, 0);
+  const cupola = new THREE.Mesh(new THREE.CylinderGeometry(R_bunker * 0.42, R_bunker * 0.54, 0.32, 8), MATS_CITADEL.recess);
+  cupola.position.y = chamberTop + 0.86;
+  cupola.rotation.y = octRot;
+  cupola.castShadow = true;
+  cupola.name = "TowerCupola";
   grp.add(cupola);
 
   return grp;
@@ -3835,8 +3920,12 @@ function buildFortressWallNetwork(pathPts, closed) {
     const nearGate = gatePos && nd.pos.distanceTo(gatePos) < gateClearR + 1.2;
     if (!nearGate && (type === "endpoint" || type === "cross" || (cfg.pathMode === "polyline" && nd.isControl && angleDeg >= 16) || angleDeg >= 26)) {
       towerNodeSet.add(ni);
-      // Align tower squarely with incoming wall axis and pass all incoming edge directions so walk-through passages stay open!
-      const towerDir = inc.length > 0 ? inc[0].dirOut.clone() : dir;
+      // Orient tower along average wall tangent on 2-way corners for symmetric docking
+      let towerDir = inc.length > 0 ? inc[0].dirOut.clone() : dir;
+      if (inc.length === 2) {
+        const tang = new THREE.Vector3().subVectors(inc[1].dirOut, inc[0].dirOut);
+        if (tang.lengthSq() > 1e-4) towerDir = tang.normalize();
+      }
       const incDirs = inc.map((item) => item.dirOut.clone());
       fortGroup.add(buildFortressWatchtower(nd.pos, towerDir, cfg.citadelH, type === "cross" ? 1.26 : 1.18, 1.0, incDirs));
     }
@@ -3844,7 +3933,7 @@ function buildFortressWallNetwork(pathPts, closed) {
     nodeSummaries.push({ node: nd, type, deg: inc.length, angleDeg });
   }
 
-  // Build Mitered Brutalist Fortress Wall Runs (cleanly clipped outside gatehouse portal!)
+  // Build Mitered Brutalist Fortress Wall Runs (cleanly clipped outside gatehouse portal AND docked cleanly into corner watchtowers!)
   const exposedRuns = [];
   for (let ei = 0; ei < edges.length; ei++) {
     const e = edges[ei];
@@ -3855,6 +3944,11 @@ function buildFortressWallNetwork(pathPts, closed) {
     const mA = nodeInc[e.a].length >= 3 ? rOrtho : nodeMiter[e.a];
     const mB = nodeInc[e.b].length >= 3 ? rOrtho : nodeMiter[e.b];
 
+    const tBodyA = towerNodeSet.has(e.a) ? 1.50 : 0;
+    const tBodyB = towerNodeSet.has(e.b) ? 1.50 : 0;
+    const tParA = towerNodeSet.has(e.a) ? 1.80 : 0;
+    const tParB = towerNodeSet.has(e.b) ? 1.80 : 0;
+
     if (gatePos && gateClearR > 0) {
       const dA = pA.distanceTo(gatePos);
       const dB = pB.distanceTo(gatePos);
@@ -3862,28 +3956,44 @@ function buildFortressWallNetwork(pathPts, closed) {
       if (ei === gateEdgeIdx && e.len > gateClearR * 2 + 0.5) {
         const leftStop = gatePos.clone().addScaledVector(dir, -gateClearR);
         const rightStart = gatePos.clone().addScaledVector(dir, gateClearR);
-        fortGroup.add(buildFortressWallRun(pA, mA, leftStop, rOrtho, cfg.citadelH, { skipDetails: true }));
-        fortGroup.add(buildFortressWallRun(rightStart, rOrtho, pB, mB, cfg.citadelH, { skipDetails: true }));
-        exposedRuns.push({ a: pA, b: leftStop, nodeA: e.a, nodeB: -1 }, { a: rightStart, b: pB, nodeA: -1, nodeB: e.b });
+        fortGroup.add(buildFortressWallRun(pA, mA, leftStop, rOrtho, cfg.citadelH, {
+          skipDetails: true, trimBodyA: tBodyA, trimParapetA: tParA
+        }));
+        fortGroup.add(buildFortressWallRun(rightStart, rOrtho, pB, mB, cfg.citadelH, {
+          skipDetails: true, trimBodyB: tBodyB, trimParapetB: tParB
+        }));
+        const visA = tParA > 0 ? pA.clone().addScaledVector(dir, tParA) : pA;
+        const visB = tParB > 0 ? pB.clone().addScaledVector(dir, -tParB) : pB;
+        exposedRuns.push({ a: visA, b: leftStop, nodeA: e.a, nodeB: -1 }, { a: rightStart, b: visB, nodeA: -1, nodeB: e.b });
         continue;
       }
       if (dA < gateClearR && dB >= gateClearR) {
         const tClip = Math.min(0.95, (gateClearR - dA) / Math.max(0.1, dB - dA));
         const pClip = new THREE.Vector3().lerpVectors(pA, pB, tClip);
-        fortGroup.add(buildFortressWallRun(pClip, rOrtho, pB, mB, cfg.citadelH, { skipDetails: true }));
-        exposedRuns.push({ a: pClip, b: pB, nodeA: -1, nodeB: e.b });
+        fortGroup.add(buildFortressWallRun(pClip, rOrtho, pB, mB, cfg.citadelH, {
+          skipDetails: true, trimBodyB: tBodyB, trimParapetB: tParB
+        }));
+        const visB = tParB > 0 ? pB.clone().addScaledVector(dir, -tParB) : pB;
+        exposedRuns.push({ a: pClip, b: visB, nodeA: -1, nodeB: e.b });
         continue;
       }
       if (dB < gateClearR && dA >= gateClearR) {
         const tClip = Math.max(0.05, 1 - (gateClearR - dB) / Math.max(0.1, dA - dB));
         const pClip = new THREE.Vector3().lerpVectors(pA, pB, tClip);
-        fortGroup.add(buildFortressWallRun(pA, mA, pClip, rOrtho, cfg.citadelH, { skipDetails: true }));
-        exposedRuns.push({ a: pA, b: pClip, nodeA: e.a, nodeB: -1 });
+        fortGroup.add(buildFortressWallRun(pA, mA, pClip, rOrtho, cfg.citadelH, {
+          skipDetails: true, trimBodyA: tBodyA, trimParapetA: tParA
+        }));
+        const visA = tParA > 0 ? pA.clone().addScaledVector(dir, tParA) : pA;
+        exposedRuns.push({ a: visA, b: pClip, nodeA: e.a, nodeB: -1 });
         continue;
       }
     }
-    fortGroup.add(buildFortressWallRun(pA, mA, pB, mB, cfg.citadelH, { skipDetails: true }));
-    exposedRuns.push({ a: pA, b: pB, nodeA: e.a, nodeB: e.b });
+    fortGroup.add(buildFortressWallRun(pA, mA, pB, mB, cfg.citadelH, {
+      skipDetails: true, trimBodyA: tBodyA, trimBodyB: tBodyB, trimParapetA: tParA, trimParapetB: tParB
+    }));
+    const visA = tParA > 0 && e.len > tParA + tParB + 0.4 ? pA.clone().addScaledVector(dir, tParA) : pA;
+    const visB = tParB > 0 && e.len > tParA + tParB + 0.4 ? pB.clone().addScaledVector(dir, -tParB) : pB;
+    exposedRuns.push({ a: visA, b: visB, nodeA: e.a, nodeB: e.b });
   }
 
   // Group exposedRuns into independent spans between towers/gatehouse, then divide EACH span cleanly between its pillars!
