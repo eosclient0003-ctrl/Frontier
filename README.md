@@ -1,28 +1,32 @@
-# Pixel Coin — Finance OS
+# Pixel Coin — Finance App
 
-A dark, glassmorphic finance dashboard for **Pixel Coin (PXC)**, modeled on modern CRM/fleet
-dashboards: floating app shell, sidebar navigation, stat cards, an interactive balance
-chart, portfolio allocation, wallet cards, staking vaults and a Pixel Card.
+A personal finance app for **Pixel Coin (PXC)** — Revolut/Cash-App style, in the dark
+glassy visual language of modern fintech: big friendly balance, round quick actions,
+accounts, a payment feed, a debit card, savings vaults and spending insights.
 
 ## Run
 ```bash
 npm install
 npm run dev     # http://localhost:5173
-npm run build   # production build
+npm run build
 ```
 
-## What's inside
-- **Live PXC price** — simulated real-time ticker in the sidebar (updates every ~3s)
-- **Dashboard** — total balance / price / staking-reward stat cards with sparklines,
-  hoverable balance-over-time chart (1W–1Y ranges), Portfolio Management tabs
-  (Assets / Activity / Staking), allocation bars, savings-goal efficiency (78.3%)
-  and fleet-style wallet cards
-- **Working money actions** — Send, Receive (QR + simulated deposit), Swap PXC ⇄ USD
-  at the live rate, and Stake (Flexible / 90d / 180d APY calculator). All update
-  balances and transaction history instantly (persisted in `localStorage`)
-- **Transactions** — search, filter by type, CSV export
-- **Wallet, Staking, Analytics, Cards, Settings** — full pages; card freeze + spend
-  limit controls, staking goal progress, monthly inflow report
-- **⌘K command palette** — search actions and pages from anywhere
+## Screens
+- **Home** — "Good evening" hero with tap-to-switch PX ⇄ $ balance (eye to hide it),
+  quick actions (Add money / Send / Swap / Request / Grow), *Your money* accounts
+  (Pixel Coin, USD Cash, Grow Vault), *Send again* people, a Grow banner, recent
+  activity, plus a side rail with your Pixel Card, the live PXC price and March spending
+- **Activity** — full payment feed grouped Today / Yesterday / Earlier, search,
+  type filters, CSV export, and a tap-any-row transaction detail sheet (copy ID, receipt)
+- **Cards** — Pixel Card with freeze/unfreeze, monthly limit slider and card spending
+- **Grow** — staking as savings: total growing, a "New laptop" goal pot at 78.3%,
+  and Flexible / 90-day / 180-day / Goal vaults (12.4–19.2% APY)
+- **Insights** — money in vs out, monthly inflow bars, spending categories, balance trend
+- **Profile** — currency/notification preferences, security status, reset
+
+Working actions throughout: Add money (QR + simulated deposit), Send (pick a person),
+Swap PXC ⇄ USD at the live ticking price, and Stake — all update balances and the
+activity feed instantly and persist in `localStorage`. Press **⌘K** for quick actions.
+On mobile the app switches to a bottom tab bar, like a native finance app.
 
 Demo app — no real funds move.

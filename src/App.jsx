@@ -1,32 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BarChart3, Bell, Calendar, CheckCircle2, ChevronRight,
-  CircleHelp, Coins, CreditCard, Download, FileText, Fingerprint, LayoutGrid, Lock, MoreVertical,
-  PiggyBank, Search, Settings, ShieldCheck, Sparkles, TrendingDown, TrendingUp, Users, Wallet, Workflow, X,
-  ArrowDownRight, CircleDollarSign, Landmark, RefreshCw
+  ArrowDownLeft, ArrowLeftRight, ArrowUp, ArrowUpRight, BarChart3, Bell, CheckCircle2, ChevronRight,
+  CircleHelp, Copy, CreditCard, Download, Eye, EyeOff, FileText, Home, Landmark, Lock, PiggyBank,
+  Plus, QrCode, RefreshCw, Search, Settings2, ShieldCheck, Snowflake, TrendingUp, Wallet, X
 } from 'lucide-react'
-import { PixelMark, Sparkline, MainChart, RouteSpark } from './components/Charts'
+import { PixelMark, Sparkline, MainChart } from './components/Charts'
 import { SendModal, ReceiveModal, SwapModal, StakeModal } from './components/Modals'
 import { genSeries, fmtPXC, fmtUSD, fmtNum, INITIAL_TX } from './lib/data'
 
-const NAV_MAIN = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
-  { id: 'wallet', label: 'Wallet', icon: Wallet },
-  { id: 'transactions', label: 'Transactions', icon: ArrowLeftRight, badge: '4' },
-  { id: 'staking', label: 'Staking', icon: PiggyBank },
-  { id: 'analytics', label: 'Analytics & Reports', icon: BarChart3 },
+const NAV = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'activity', label: 'Activity', icon: ArrowLeftRight },
   { id: 'cards', label: 'Cards', icon: CreditCard },
+  { id: 'grow', label: 'Grow', icon: PiggyBank },
+  { id: 'insights', label: 'Insights', icon: BarChart3 },
 ]
-const RANGES = { '1W': { pts: 28, seed: 3, start: 26800 }, '1M': { pts: 60, seed: 7, start: 24200 }, '3M': { pts: 72, seed: 21, start: 19800 }, '1Y': { pts: 84, seed: 33, start: 12400 } }
+const PEOPLE = [
+  { name: 'Mira', handle: '@mira.wallet', c: '#f0abfc' }, { name: 'Ron', handle: '@dev.ron', c: '#7dd3fc' },
+  { name: 'Atlas', handle: '@atlasdao', c: '#fda4af' }, { name: 'Nova', handle: '@nova.pxc', c: '#fcd34d' },
+  { name: 'Loop', handle: '@loop.finance', c: '#86efac' },
+]
 const load = (k, d) => { try { const v = localStorage.getItem('pxc-' + k); return v ? JSON.parse(v) : d } catch { return d } }
+const dayGroup = d => d.includes('Just now') || d.startsWith('Today') ? 'Today' : d.startsWith('Yesterday') ? 'Yesterday' : 'Earlier'
 
 export default function App() {
-  const [view, setView] = useState('dashboard')
-  const [modal, setModal] = useState(null) // send|receive|swap|stake
+  const [view, setView] = useState('home')
+  const [modal, setModal] = useState(null)
+  const [sendTo, setSendTo] = useState(null)
+  const [selectedTx, setSelectedTx] = useState(null)
   const [palette, setPalette] = useState(false)
+  const [paletteQ, setPaletteQ] = useState('')
   const [toast, setToast] = useState(null)
-  const [range, setRange] = useState('1M')
-  const [portTab, setPortTab] = useState('Assets')
   const [balance, setBalance] = useState(() => load('balance', 12840.62))
   const [usd, setUsd] = useState(() => load('usd', 4218.40))
   const [staked, setStaked] = useState(() => load('staked', 5240))
@@ -35,11 +39,14 @@ export default function App() {
   const [priceHist, setPriceHist] = useState(() => Array.from({ length: 26 }, (_, i) => 2.28 + Math.sin(i / 4) * .05 + i * .003))
   const [query, setQuery] = useState('')
   const [txFilter, setTxFilter] = useState('All')
+  const [showUsd, setShowUsd] = useState(false)
+  const [hideBal, setHideBal] = useState(false)
   const [primaryUsd, setPrimaryUsd] = useState(false)
   const [notifs, setNotifs] = useState(true)
+  const [frozen, setFrozen] = useState(false)
+  const [cardLimit, setCardLimit] = useState(1200)
   const toastTimer = useRef(null)
 
-  // live price ticker
   useEffect(() => {
     const t = setInterval(() => setPrice(p => {
       const np = Math.max(1.6, p + (Math.random() - 0.485) * 0.036)
@@ -52,17 +59,15 @@ export default function App() {
   useEffect(() => { localStorage.setItem('pxc-staked', JSON.stringify(staked)) }, [staked])
   useEffect(() => { localStorage.setItem('pxc-txs', JSON.stringify(txs)) }, [txs])
   useEffect(() => {
-    const onKey = e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(p => !p) } if (e.key === 'Escape') { setPalette(false); setModal(null) } }
+    const onKey = e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(p => !p) } if (e.key === 'Escape') { setPalette(false); setModal(null); setSelectedTx(null) } }
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   const notify = msg => { setToast(msg); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 3400) }
-  const totalUSD = (balance + staked) * price + usd
+  const totalPXC = balance + staked
+  const totalUSD = totalPXC * price + usd
   const priceChange = ((priceHist[priceHist.length - 1] - priceHist[0]) / priceHist[0]) * 100
-  const series = useMemo(() => { const r = RANGES[range]; return genSeries(r.pts, r.start, range === '1Y' ? 900 : 430, range === '1Y' ? 210 : 92, r.seed) }, [range])
-  const chartDelta = ((series[series.length - 1].value - series[0].value) / series[0].value) * 100
 
-  // Every tx.amount is signed PXC vs the liquid balance (stake: -n + stakeDelta moves it to the vault)
   const handleDone = (tx, msg) => {
     if (!tx) { notify(msg); setModal(null); return }
     setBalance(b => b + tx.amount)
@@ -71,312 +76,358 @@ export default function App() {
     setTxs(t => [{ id: 'TX-' + (98420 + t.length * 7), date: 'Just now', status: 'Completed', ...tx }, ...t])
     setModal(null); notify(msg || `${tx.title} completed`)
   }
-
+  const openSend = handle => { setSendTo(handle || null); setModal('send') }
   const filteredTx = txs.filter(t => (txFilter === 'All' || t.type === txFilter.toLowerCase()) && (t.title + t.from + t.id).toLowerCase().includes(query.toLowerCase()))
   const exportCSV = () => {
     const csv = 'id,title,detail,amount_pxc,date,status\n' + txs.map(t => [t.id, `"${t.title}"`, `"${t.from}"`, t.amount, `"${t.date}"`, t.status].join(',')).join('\n')
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'pixelcoin-transactions.csv'; a.click(); notify('Transactions exported as CSV')
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'pixelcoin-activity.csv'; a.click(); notify('Activity exported as CSV')
   }
-
   const actions = [
-    { label: 'Send Pixel Coin', icon: ArrowUpRight, run: () => setModal('send') },
-    { label: 'Receive Pixel Coin', icon: ArrowDownLeft, run: () => setModal('receive') },
+    { label: 'Add money', icon: Plus, run: () => setModal('receive') },
+    { label: 'Send Pixel Coin', icon: ArrowUp, run: () => openSend() },
+    { label: 'Request / Receive', icon: QrCode, run: () => setModal('receive') },
     { label: 'Swap PXC ⇄ USD', icon: ArrowLeftRight, run: () => setModal('swap') },
-    { label: 'Stake Pixel Coin', icon: PiggyBank, run: () => setModal('stake') },
-    { label: 'Go to Dashboard', icon: LayoutGrid, run: () => setView('dashboard') },
-    { label: 'Go to Transactions', icon: FileText, run: () => setView('transactions') },
-    { label: 'Go to Analytics', icon: BarChart3, run: () => setView('analytics') },
-    { label: 'Export transactions (CSV)', icon: Download, run: exportCSV },
+    { label: 'Grow — stake Pixel Coin', icon: PiggyBank, run: () => setModal('stake') },
+    { label: 'Go to Activity', icon: FileText, run: () => setView('activity') },
+    { label: 'Go to Cards', icon: CreditCard, run: () => setView('cards') },
+    { label: 'Go to Insights', icon: BarChart3, run: () => setView('insights') },
+    { label: 'Export activity (CSV)', icon: Download, run: exportCSV },
   ]
+  const shared = { txs, price, openTx: setSelectedTx, notify }
 
   return (
-    <div className="shell">
-      {/* ============ SIDEBAR ============ */}
-      <aside className="sidebar">
-        <div className="logo-row">
-          <div className="pixel-logo"><PixelMark /><span>Pixel Coin<small>Finance OS</small></span></div>
-          <button className="icon-btn" title="Notifications" onClick={() => notify(notifs ? 'Price alert: PXC moved +2.1% in the last hour' : 'Notifications are off — enable them in Settings')}><Bell size={16} /></button>
+    <div className="app">
+      {/* ===== top bar ===== */}
+      <header className="topbar">
+        <button className="brand" onClick={() => setView('home')}><PixelMark size={34} /><span>Pixel Coin<small>PIXEL FINANCE</small></span></button>
+        <nav className="topnav">{NAV.map(n => <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => setView(n.id)}>{n.label}</button>)}</nav>
+        <div className="top-actions">
+          <button className="icon-btn" title="Search (⌘K)" onClick={() => setPalette(true)}><Search size={17} /></button>
+          <button className="icon-btn" title="Notifications" onClick={() => notify(notifs ? '🔔 PXC is up 2.1% today · Staking reward lands Friday' : 'Notifications are off — turn them on in Profile')}><Bell size={17} /><span className="ping" /></button>
+          <button className="avatar" title="Profile" onClick={() => setView('profile')}>RD</button>
         </div>
-        <div className="search-box" onClick={() => setPalette(true)}><Search size={16} /><input placeholder="Search..." readOnly /><span className="kbd">⌘ K</span></div>
+      </header>
 
-        <div className="nav-label">Platform</div>
-        {NAV_MAIN.map(n => <button key={n.id} className={`nav-item ${view === n.id ? 'active' : ''}`} onClick={() => setView(n.id)}><n.icon size={18} />{n.label}{n.badge && <span className="nav-badge">{n.badge}</span>}</button>)}
-        <button className="nav-item" onClick={() => setModal('swap')}><RefreshCw size={18} />Swap<ChevronRight size={15} className="chev" /></button>
-        <button className="nav-item" onClick={() => notify('Pixel Card ships in 5–7 days — virtual card is already active')}><Workflow size={18} />Workflows</button>
+      {view === 'home' && <HomeView {...shared} balance={balance} usd={usd} staked={staked} totalPXC={totalPXC} totalUSD={totalUSD}
+        priceHist={priceHist} priceChange={priceChange} showUsd={showUsd} setShowUsd={setShowUsd} hideBal={hideBal} setHideBal={setHideBal}
+        open={setModal} openSend={openSend} go={setView} frozen={frozen} />}
+      {view === 'activity' && <Activity {...shared} filteredTx={filteredTx} query={query} setQuery={setQuery} txFilter={txFilter} setTxFilter={setTxFilter} exportCSV={exportCSV} openSend={openSend} />}
+      {view === 'cards' && <Cards {...shared} frozen={frozen} setFrozen={setFrozen} limit={cardLimit} setLimit={setCardLimit} />}
+      {view === 'grow' && <Grow balance={balance} staked={staked} price={price} open={setModal} notify={notify} />}
+      {view === 'insights' && <Insights {...shared} balance={balance} staked={staked} usd={usd} />}
+      {view === 'profile' && <Profile primaryUsd={primaryUsd} setPrimaryUsd={setPrimaryUsd} notifs={notifs} setNotifs={setNotifs} notify={notify}
+        reset={() => { localStorage.clear(); setBalance(12840.62); setUsd(4218.40); setStaked(5240); setTxs(INITIAL_TX); notify('App reset to starter balances') }} />}
 
-        <div className="nav-label">System</div>
-        <button className={`nav-item ${view === 'settings' ? 'active' : ''}`} onClick={() => setView('settings')}><Settings size={18} />Settings<ChevronRight size={15} className="chev" /></button>
+      {/* ===== bottom nav (mobile) ===== */}
+      <nav className="bottomnav">{NAV.map(n => <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => setView(n.id)}><n.icon size={20} />{n.label}</button>)}</nav>
 
-        <div className="whatsnew">
-          <h4><Sparkles size={14} style={{ color: 'var(--lime)' }} /> What&apos;s new?</h4>
-          <ul><li onClick={() => setView('staking')}>Vault staking · 19.2% APY</li><li onClick={() => setModal('swap')}>Instant USD ⇄ PXC swaps</li><li onClick={() => setView('cards')}>Pixel Card — full changelog</li></ul>
-        </div>
-
-        <div className="side-foot">
-          <button className="nav-item" onClick={() => notify('Help Center — support answers in under 2 hours, 24/7')}><CircleHelp size={18} />Help Center</button>
-          <button className="nav-item" onClick={() => notify('Documentation opened: docs.pixelcoin.financial')}><FileText size={18} />Documentation</button>
-          <div className="price-chip">
-            <PixelMark size={30} />
-            <div style={{ flex: 1 }}><b className="mono">{fmtUSD(price, 3)}</b><small>1 PXC · live <span className="live-dot" style={{ display: 'inline-block', verticalAlign: 1 }} /></small></div>
-            <span className={`delta ${priceChange >= 0 ? 'up' : 'down'}`}>{priceChange >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}{Math.abs(priceChange).toFixed(1)}%</span>
-          </div>
-        </div>
-      </aside>
-
-      {/* ============ MAIN ============ */}
-      <main className="main">
-        {view === 'dashboard' && <>
-          <div className="page-head">
-            <div><h1>Dashboard</h1><p>Welcome back, Ron · Your Pixel Coin portfolio at a glance.</p></div>
-            <div className="head-actions">
-              <button className="btn" onClick={() => setModal('receive')}><ArrowDownLeft size={16} /> Receive</button>
-              <button className="btn" onClick={() => setModal('send')}><ArrowUpRight size={16} /> Send</button>
-              <button className="btn primary" onClick={() => setModal('swap')}><ArrowLeftRight size={16} /> Swap</button>
-            </div>
-          </div>
-
-          <div className="grid-stats">
-            <Stat label="Total Balance" icon={<Coins size={15} />} delta="+8.0%" up spark={priceHist.map(v => v * 5000)}
-              value={primaryUsd ? fmtUSD(totalUSD, 0) : fmtPXC(balance + staked, 0)} sub={<><b>+{fmtNum(Math.round((balance + staked) * .08))} PX</b> vs last week</>} />
-            <Stat label="PXC Price" delta={`${priceChange >= 0 ? '+' : ''}${priceChange.toFixed(1)}%`} up={priceChange >= 0} spark={priceHist.map(v => v * 5000)}
-              value={fmtUSD(price, 3)} sub={<><b>{priceChange >= 0 ? '+' : ''}{fmtUSD(price * priceChange / 100, 3)}</b> today · live</>} />
-            <Stat label="Staking Rewards" delta="+12.4%" up spark={[8, 12, 10, 16, 15, 22, 26, 31]}
-              value={fmtPXC(684.20)} sub={<><b>+42.18 PX</b> paid Friday · {fmtPXC(staked, 0)} staked</>} />
-          </div>
-
-          <section className="card" style={{ marginTop: 16 }}>
-            <div className="card-head">
-              <div><h3>Balance over time <CircleHelp size={14} /></h3><div className="big-num">{primaryUsd ? fmtUSD(series[series.length - 1].value * price / 2.347) : `PX ${fmtNum(series[series.length - 1].value)}`}</div></div>
-              <div style={{ textAlign: 'right' }}>
-                <span className={`delta ${chartDelta >= 0 ? 'up' : 'down'}`}><span className="dot" />{Math.abs(chartDelta).toFixed(1)}% <span style={{ color: 'var(--faint)', fontWeight: 500 }}>vs last period</span></span>
-                <div className="range-row" style={{ marginTop: 12 }}>{Object.keys(RANGES).map(r => <button key={r} className={`range-btn ${range === r ? 'active' : ''}`} onClick={() => setRange(r)}>{r}</button>)}</div>
-              </div>
-            </div>
-            <MainChart data={series} />
-          </section>
-
-          <div className="grid-2">
-            <section className="card">
-              <div className="card-head"><h3>Portfolio Management</h3><button className="icon-btn" style={{ width: 30, height: 30 }} onClick={() => setView('analytics')}><MoreVertical size={15} /></button></div>
-              <div className="tabs">{['Assets', 'Activity', 'Staking'].map(t => <button key={t} className={`tab ${portTab === t ? 'active' : ''}`} onClick={() => setPortTab(t)}>{t}</button>)}</div>
-              <div className="progress-segs"><i className="on" style={{ flex: 3 }} /><i className="on" style={{ flex: 2 }} /><i className="on" style={{ flex: 1.4 }} /><i style={{ flex: 1 }} /></div>
-              {portTab === 'Assets' && <div className="mini-cards">
-                <Mini label="Available" v={fmtNum(Math.round(balance))} unit="PXC liquid" bar="#a3e635" />
-                <Mini label="Staked" v={fmtNum(staked)} unit="PXC · 12.4% APY" bar="#e7e7ea" />
-                <Mini label="USD Cash" v={fmtUSD(usd, 0)} unit="ready to swap" bar="#63636b" />
-                <Mini label="Rewards" v="684" unit="PXC earned total" bar="#34d399" />
-              </div>}
-              {portTab === 'Activity' && <div>{txs.slice(0, 3).map(t => <TxRow key={t.id} t={t} price={price} />)}{txs.length === 0 && <div className="empty">No activity yet</div>}<button className="btn ghost" style={{ paddingLeft: 6, marginTop: 6 }} onClick={() => setView('transactions')}>View all transactions <ChevronRight size={14} /></button></div>}
-              {portTab === 'Staking' && <div>
-                <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.7, marginTop: 14 }}>You have <b style={{ color: '#fff' }}>{fmtPXC(staked, 0)}</b> earning <b style={{ color: 'var(--lime)' }}>12.4% APY</b> in Vault PX-4120 — about {fmtPXC(staked * .124 / 52)} every week.</p>
-                <div className="progress-line" style={{ margin: '16px 0 8px' }}><i style={{ width: '68%' }} /></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--faint)' }}><span>Goal {fmtPXC(8000, 0)}</span><span>68%</span></div>
-                <button className="btn primary" style={{ marginTop: 16 }} onClick={() => setModal('stake')}><PiggyBank size={15} /> Stake more</button>
-              </div>}
-            </section>
-
-            <section className="card">
-              <div className="card-head"><h3>Allocation</h3><button className="icon-btn" style={{ width: 30, height: 30 }} onClick={() => setView('analytics')}><MoreVertical size={15} /></button></div>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginTop: 14 }}><span style={{ fontSize: 30, fontWeight: 650 }}>72%</span><span className="delta up">12% <span style={{ color: 'var(--faint)', fontWeight: 500 }}>in Pixel Coin vs last month</span></span></div>
-              <div className="legend"><span><i style={{ background: '#e9e9ec' }} />Pixel Coin</span><span><i style={{ background: '#6b6b73' }} />Staked</span><span><i style={{ background: '#333338' }} />USD Cash</span></div>
-              <AllocBars />
-            </section>
-          </div>
-
-          <div className="grid-2">
-            <Efficiency staked={staked} onStake={() => setModal('stake')} />
-            <section className="card">
-              <div className="card-head"><h3>Recent Transactions</h3><button className="btn ghost" style={{ padding: '6px 8px', fontSize: 12.5 }} onClick={() => setView('transactions')}>View all <ChevronRight size={14} /></button></div>
-              <div style={{ marginTop: 8 }}>{txs.slice(0, 4).map(t => <TxRow key={t.id} t={t} price={price} />)}</div>
-            </section>
-          </div>
-        </>}
-
-        {view === 'wallet' && <WalletView balance={balance} usd={usd} staked={staked} price={price} priceHist={priceHist} open={setModal} notify={notify} />}
-        {view === 'transactions' && <>
-          <div className="page-head"><div><h1>Transactions</h1><p>{txs.length} movements · balances update instantly after every action.</p></div>
-            <div className="head-actions"><button className="btn" onClick={exportCSV}><Download size={15} /> Export CSV</button><button className="btn primary" onClick={() => setModal('send')}><ArrowUpRight size={15} /> Send</button></div></div>
-          <section className="card" style={{ marginTop: 22 }}>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'space-between' }}>
-              <div className="chip-row">{['All', 'Receive', 'Send', 'Swap', 'Stake'].map(f => <button key={f} className={`filter-chip ${txFilter === f ? 'active' : ''}`} onClick={() => setTxFilter(f)}>{f}</button>)}</div>
-              <div className="search-box" style={{ minWidth: 230 }}><Search size={15} /><input placeholder="Search transactions..." value={query} onChange={e => setQuery(e.target.value)} /></div>
-            </div>
-            <div style={{ marginTop: 10 }}>{filteredTx.map(t => <TxRow key={t.id} t={t} price={price} full />)}{filteredTx.length === 0 && <div className="empty">No transactions match “{query}”.</div>}</div>
-          </section>
-        </>}
-        {view === 'staking' && <StakingView staked={staked} balance={balance} open={setModal} notify={notify} />}
-        {view === 'analytics' && <AnalyticsView price={price} balance={balance} staked={staked} usd={usd} txs={txs} />}
-        {view === 'cards' && <CardsView notify={notify} />}
-        {view === 'settings' && <SettingsView primaryUsd={primaryUsd} setPrimaryUsd={setPrimaryUsd} notifs={notifs} setNotifs={setNotifs} notify={notify} reset={() => { localStorage.clear(); setBalance(12840.62); setUsd(4218.40); setStaked(5240); setTxs(INITIAL_TX); notify('Demo data reset to defaults') }} />}
-      </main>
-
-      {/* overlays */}
+      {/* ===== overlays ===== */}
       {modal && <div className="overlay" onMouseDown={e => e.target === e.currentTarget && setModal(null)}>
-        {modal === 'send' && <SendModal balance={balance} price={price} close={() => setModal(null)} done={handleDone} />}
+        {modal === 'send' && <SendModal balance={balance} price={price} close={() => setModal(null)} done={handleDone} initialTo={sendTo} />}
         {modal === 'receive' && <ReceiveModal close={() => setModal(null)} done={handleDone} />}
         {modal === 'swap' && <SwapModal balance={balance} usd={usd} price={price} close={() => setModal(null)} done={handleDone} />}
         {modal === 'stake' && <StakeModal balance={balance} staked={staked} close={() => setModal(null)} done={handleDone} />}
       </div>}
+      {selectedTx && <TxDetail tx={selectedTx} price={price} close={() => setSelectedTx(null)} notify={notify} />}
       {palette && <div className="overlay" style={{ alignItems: 'start', paddingTop: '12vh' }} onMouseDown={e => e.target === e.currentTarget && setPalette(false)}>
-        <div className="palette"><input autoFocus placeholder="Search actions, pages..." onChange={e => setQuery(e.target.value)} />
-          {actions.filter(a => a.label.toLowerCase().includes(query.toLowerCase())).map(a => <button key={a.label} className="palette-item" onClick={() => { setPalette(false); setQuery(''); a.run() }}><a.icon size={17} style={{ color: 'var(--lime)' }} />{a.label}<ChevronRight size={14} style={{ marginLeft: 'auto', color: 'var(--faint)' }} /></button>)}
+        <div className="palette"><input autoFocus placeholder="Search actions and pages..." value={paletteQ} onChange={e => setPaletteQ(e.target.value)} />
+          {actions.filter(a => a.label.toLowerCase().includes(paletteQ.toLowerCase())).map(a => <button key={a.label} className="palette-item" onClick={() => { setPalette(false); setPaletteQ(''); a.run() }}><a.icon size={17} style={{ color: 'var(--lime)' }} />{a.label}<ChevronRight size={14} style={{ marginLeft: 'auto', color: 'var(--faint)' }} /></button>)}
+          {actions.filter(a => a.label.toLowerCase().includes(paletteQ.toLowerCase())).length === 0 && <div className="empty">Nothing matches “{paletteQ}”</div>}
         </div></div>}
       {toast && <div className="toast"><CheckCircle2 size={18} style={{ color: 'var(--lime)', flexShrink: 0 }} />{toast}</div>}
     </div>
   )
 }
 
-/* ---------------- pieces ---------------- */
-function Stat({ label, value, sub, delta, up, spark, icon }) {
-  return <div className="stat"><div className="stat-top"><span style={{ display: 'flex', gap: 7, alignItems: 'center' }}>{label} <span style={{ color: 'var(--faint)' }}>{icon}</span></span>
-    <span className={`delta ${up ? 'up' : 'down'}`}><span className="dot" />{delta}</span></div>
-    <div className="stat-value"><strong>{value}</strong><span>{sub}</span></div>{spark && <Sparkline data={spark} />}</div>
-}
-function Mini({ label, v, unit, bar }) {
-  return <div className="mini-card"><div className="bar" style={{ background: bar }} /><label>{label}</label><div className="v">{v} <span>{unit}</span></div></div>
-}
-export function TxRow({ t, price, full }) {
-  const Icon = t.type === 'receive' ? ArrowDownLeft : t.type === 'send' ? ArrowUpRight : t.type === 'swap' ? ArrowLeftRight : PiggyBank
-  const pos = t.amount >= 0
-  return <div className="tx-row">
-    <span className="tx-ic" style={{ color: pos ? 'var(--green)' : '#d4d4d8' }}><Icon size={17} /></span>
-    <div style={{ minWidth: 0 }}><h5>{t.title}</h5><p>{t.from} · {t.date}</p></div>
-    <div className="tx-amt"><b className={pos ? 'pos' : 'neg'}>{pos ? '+' : '−'}{fmtPXC(Math.abs(t.amount))}</b><small>≈ {fmtUSD(Math.abs(t.amount) * price)} {full && <>· <span className={`status ${t.status === 'Pending' ? 'pend' : ''}`} style={{ marginLeft: 4 }}>{t.status}</span></>}</small></div>
-  </div>
-}
-function AllocBars() {
-  const cols = [[72, 44, 20], [50, 82, 30], [88, 38, 14], [62, 58, 24], [95, 70, 34], [44, 90, 18], [78, 50, 28], [58, 66, 40], [92, 44, 22]]
-  return <div className="bars">{cols.map((c, i) => <div className="bar-col" key={i}><i style={{ height: c[0] + '%', background: '#e9e9ec' }} /><i style={{ height: c[1] + '%', background: '#6f6f78' }} /><i style={{ height: c[2] + '%', background: '#34343a' }} /></div>)}</div>
-}
-function Efficiency({ staked, onStake }) {
-  const data = useMemo(() => genSeries(70, 52, 14, .55, 11).map(d => d.value), [])
-  return <section className="card">
-    <div className="card-head"><h3>Savings Goal Efficiency</h3><button className="icon-btn" style={{ width: 30, height: 30 }} onClick={onStake}><ArrowUpRight size={15} /></button></div>
-    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 18, marginTop: 16, flexWrap: 'wrap' }}>
-      <div className="eff-num">78<span>.</span>3<small> %</small></div>
-      <div style={{ paddingBottom: 8 }}><div style={{ fontSize: 12, color: 'var(--faint)' }}>Target: 10,000 PX by Dec</div><div className="delta up" style={{ marginTop: 5 }}><TrendingUp size={14} /> On track · +6.2% this month</div></div>
+/* ================= HOME ================= */
+function HomeView({ balance, usd, staked, totalPXC, totalUSD, price, priceHist, priceChange, txs, open, openSend, go, notify, openTx, showUsd, setShowUsd, hideBal, setHideBal, frozen }) {
+  const mask = v => hideBal ? '••••••' : v
+  return <>
+    <section className="hero">
+      <p className="greet">Good evening, Ron 👋</p>
+      <button className="balance-label" onClick={() => setHideBal(h => !h)}>Total balance {hideBal ? <Eye size={14} /> : <EyeOff size={14} />}</button>
+      <div className="balance-big" title="Tap to switch currency" onClick={() => setShowUsd(s => !s)}>
+        {mask(showUsd ? fmtUSD(totalUSD) : fmtPXC(totalPXC))}
+      </div>
+      <p className="balance-sub">{mask(showUsd ? fmtPXC(totalPXC) : fmtUSD(totalUSD))} · <b>▲ {fmtUSD(totalUSD * .08, 0)}</b> this week · PXC {fmtUSD(price, 3)} <span className={priceChange >= 0 ? 'pos' : ''} style={priceChange < 0 ? { color: 'var(--red)' } : {}}>({priceChange >= 0 ? '+' : ''}{priceChange.toFixed(1)}%)</span></p>
+
+      <div className="quick">
+        <button className="primary" onClick={() => open('receive')}><span className="qic"><Plus size={21} /></span>Add money</button>
+        <button onClick={() => openSend()}><span className="qic"><ArrowUp size={20} /></span>Send</button>
+        <button onClick={() => open('swap')}><span className="qic"><ArrowLeftRight size={19} /></span>Swap</button>
+        <button onClick={() => open('receive')}><span className="qic"><QrCode size={19} /></span>Request</button>
+        <button onClick={() => go('grow')}><span className="qic"><PiggyBank size={20} /></span>Grow</button>
+      </div>
+    </section>
+
+    <div className="home-grid">
+      <div className="stack">
+        <section className="card">
+          <div className="sec-head"><h2>Your money</h2><span className="pill lime">1 PXC = {fmtUSD(price, 3)} · live <span className="live-dot" /></span></div>
+          <Account icon={<PixelMark size={24} />} bg="rgba(163,230,53,.12)" title="Pixel Coin" sub="Main wallet · pxc1…hx0wlh" amt={mask(fmtPXC(balance))} amtSub={mask(fmtUSD(balance * price))} onClick={() => openSend()} />
+          <Account icon={<span style={{ fontWeight: 800, fontSize: 17 }}>$</span>} bg="rgba(255,255,255,.07)" title="US Dollar" sub="Cash · ready to swap" amt={mask(fmtUSD(usd))} amtSub={'≈ ' + mask(fmtPXC(usd / price, 0))} onClick={() => open('swap')} />
+          <Account icon={<PiggyBank size={20} color="#a3e635" />} bg="rgba(163,230,53,.12)" title="Grow Vault" sub="Staking · earning 12.4% APY" amt={mask(fmtPXC(staked, 0))} amtSub={'+' + fmtPXC(staked * .124 / 52) + ' / week'} onClick={() => go('grow')} />
+        </section>
+
+        <section className="card">
+          <div className="sec-head"><h2>Send again</h2><button className="see-all" onClick={() => openSend()}>New payment <ChevronRight size={14} /></button></div>
+          <div className="people">
+            {PEOPLE.map(p => <button key={p.handle} className="person" onClick={() => openSend(p.handle)}>
+              <span className="avatar" style={{ background: p.c }}>{p.name[0]}</span>{p.name}</button>)}
+          </div>
+        </section>
+
+        <section className="banner">
+          <span className="pot-ic"><TrendingUp size={22} /></span>
+          <div style={{ flex: 1, minWidth: 210 }}><h3>Your PXC could be earning 19.2%</h3>
+            <p>Move idle Pixel Coin into a Grow vault and get paid every Friday. Withdraw Flexible stakes anytime.</p></div>
+          <button className="btn primary" onClick={() => open('stake')}>Start growing</button>
+        </section>
+
+        <section className="card">
+          <div className="sec-head"><h2>Recent activity</h2><button className="see-all" onClick={() => go('activity')}>See all <ChevronRight size={14} /></button></div>
+          <Feed txs={txs.slice(0, 5)} price={price} openTx={openTx} />
+        </section>
+      </div>
+
+      <aside className="rail">
+        <div>
+          <div className="sec-head"><h2>Pixel Card</h2><button className="see-all" onClick={() => go('cards')}>Manage <ChevronRight size={14} /></button></div>
+          <BankCard frozen={frozen} />
+          <p className="small faint" style={{ marginTop: 10, display: 'flex', gap: 6, alignItems: 'center' }}><ShieldCheck size={13} /> {frozen ? 'Card is frozen — spending blocked' : 'Virtual card active · tap-to-pay enabled'}</p>
+        </div>
+
+        <section className="card">
+          <div className="sec-head"><h2>Pixel Coin price</h2><span className="pill green">● Live</span></div>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 9 }}><b style={{ fontSize: 27, letterSpacing: '-.02em' }}>{fmtUSD(price, 3)}</b>
+            <span className={priceChange >= 0 ? 'pos' : ''} style={{ fontWeight: 700, fontSize: 13, ...(priceChange < 0 && { color: 'var(--red)' }) }}>{priceChange >= 0 ? '▲' : '▼'} {Math.abs(priceChange).toFixed(1)}% today</span></div>
+          <div style={{ position: 'relative', height: 56, margin: '8px 0 4px' }}><Sparkline data={priceHist} w={310} h={52} color="#a3e635" /></div>
+          <div style={{ display: 'flex', gap: 9, marginTop: 12 }}>
+            <button className="btn primary" style={{ flex: 1 }} onClick={() => open('swap')}>Buy PXC</button>
+            <button className="btn" style={{ flex: 1 }} onClick={() => open('swap')}>Sell</button>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="sec-head"><h2>Spending · March</h2><button className="see-all" onClick={() => go('insights')}>Insights <ChevronRight size={14} /></button></div>
+          <b style={{ fontSize: 24 }}>{fmtUSD(486.20)}</b> <span className="small muted">of {fmtUSD(1200, 0)} card limit</span>
+          <div className="progress" style={{ margin: '13px 0 4px' }}><i style={{ width: '40%' }} /></div>
+          <CatRow label="Shopping" pct={46} color="#e9e9ec" /><CatRow label="Transfers" pct={33} color="#8b8b94" /><CatRow label="Food & drink" pct={21} color="#45454d" />
+        </section>
+
+        <section className="card">
+          <div className="pot">
+            <span className="pot-ic"><PiggyBank size={22} /></span>
+            <div style={{ flex: 1 }}><div className="sec-head" style={{ margin: 0 }}><h2 style={{ fontSize: 15 }}>New laptop goal</h2><b>78%</b></div>
+              <p className="small muted" style={{ margin: '5px 0 11px' }}>{fmtPXC(staked, 0)} of 6,700 PX · on track for December</p>
+              <div className="progress thin"><i style={{ width: '78%' }} /></div></div>
+          </div>
+          <button className="btn block" style={{ marginTop: 16 }} onClick={() => open('stake')}>Add to goal</button>
+        </section>
+      </aside>
     </div>
-    <div style={{ marginTop: 6 }}><Sparkline data={data} w={520} h={74} color="#e9e9ec" /></div>
-    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--faint)' }}><span>06:00</span><span>09:00</span><span>12:00</span><span>15:00</span><span>18:00</span><span>21:00</span><span style={{ color: '#a1a1aa' }}>Target &gt;80%</span></div>
-    <div className="wallet-grid">
-      <WalletCard name="Main Wallet" code="PX-6023" id="45623" time="Active now · #6023" bal={null} plain={false} seed={1} />
-      <WalletCard name="Staking Vault" code="PX-4120" id="31564" time="Earning 12.4% APY" bal={staked} plain seed={4} />
-    </div>
-  </section>
+  </>
 }
-function WalletCard({ name, code, id, time, bal, plain, seed }) {
-  return <div className={`wallet ${plain ? 'plain' : ''}`}>
-    <h4>{name}<ArrowUpRight size={16} style={{ color: '#a1a1aa' }} /></h4><time>{code} · {time}</time>
-    <div style={{ margin: '18px 0 4px', display: 'flex', alignItems: 'center', gap: 10 }}>
-      <span style={{ width: 34, height: 34, borderRadius: '50%', border: '1px solid var(--line2)', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 13 }}>{name[0]}</span>
-      <span className="mono" style={{ color: '#c9c9cf', fontSize: 13 }}>{id}</span>
-      {bal != null && <b style={{ marginLeft: 'auto', fontSize: 15 }}>{fmtPXC(bal, 0)}</b>}
-    </div>
-    <RouteSpark seedOffset={seed} />
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
-      <span className="pill green">● Online</span><span className="net"><span>◉ PixelNet</span><span>▂▄▆ LTE</span></span>
-    </div>
-    <div className="timeline"><span>Created Mar 2024</span><span>Last active · now</span></div>
+
+function Account({ icon, bg, title, sub, amt, amtSub, onClick }) {
+  return <button className="acct" onClick={onClick}>
+    <span className="acct-ic" style={{ background: bg }}>{icon}</span>
+    <span><h4>{title}</h4><p>{sub}</p></span>
+    <span className="amt"><b>{amt}</b><small>{amtSub}</small></span><ChevronRight size={17} className="chev" />
+  </button>
+}
+function CatRow({ label, pct, color }) {
+  return <div className="cat-row"><div className="lbl"><span>{label}</span><b>{pct}%</b></div><div className="progress thin" style={{ marginTop: 7 }}><i style={{ width: pct + '%', background: color }} /></div></div>
+}
+export function TxIcon({ type, pos }) {
+  const I = type === 'receive' ? ArrowDownLeft : type === 'send' ? ArrowUpRight : type === 'swap' ? ArrowLeftRight : PiggyBank
+  return <span className="tx-ic" style={{ color: pos ? 'var(--green)' : '#dcdce0' }}><I size={17} /></span>
+}
+export function Feed({ txs, price, openTx, grouped }) {
+  if (!txs.length) return <div className="empty">No activity yet — add money to get started.</div>
+  const groups = grouped ? ['Today', 'Yesterday', 'Earlier'].map(g => [g, txs.filter(t => dayGroup(t.date) === g)]).filter(([, v]) => v.length) : [[null, txs]]
+  return <>{groups.map(([g, list]) => <div key={g || 'all'}>{g && <div className="day-label">{g}</div>}
+    {list.map(t => { const pos = t.amount >= 0; return (
+      <button key={t.id} className="tx" onClick={() => openTx(t)}>
+        <TxIcon type={t.type} pos={pos} />
+        <span style={{ minWidth: 0 }}><h4>{t.title}{t.status === 'Pending' && <span className="status pend">Pending</span>}</h4><p>{t.from}</p></span>
+        <span className="amt"><b className={pos ? 'pos' : ''}>{pos ? '+' : '−'}{fmtPXC(Math.abs(t.amount))}</b><small>{fmtUSD(Math.abs(t.amount) * price)} · {t.date.replace('Today, ', '').replace('Yesterday, ', '')}</small></span>
+      </button>)})}
+  </div>)}</>
+}
+function BankCard({ frozen }) {
+  return <div className={`bank-card ${frozen ? 'frozen' : ''}`}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', position: 'relative', zIndex: 1 }}>
+      <PixelMark size={36} /><span className="pill lime">{frozen ? 'Frozen' : 'Active'}</span></div>
+    <div className="chip" style={{ marginTop: 18 }} />
+    <div className="card-num">5412 •••• •••• 4417</div>
+    <div className="card-meta"><span>Ron DUBE<b>Card holder</b></span><span>09/29<b>Expires</b></span><span style={{ textAlign: 'right' }}>PIXEL<b>Debit</b></span></div>
   </div>
 }
 
-/* ---------------- views ---------------- */
-function WalletView({ balance, usd, staked, price, priceHist, open, notify }) {
+/* ================= ACTIVITY ================= */
+function Activity({ filteredTx, query, setQuery, txFilter, setTxFilter, exportCSV, price, openTx, openSend }) {
   return <>
-    <div className="page-head"><div><h1>Wallet</h1><p>Two wallets · secured by PixelNet · biometric unlock enabled.</p></div>
-      <div className="head-actions"><button className="btn" onClick={() => open('receive')}><ArrowDownLeft size={15} /> Receive</button><button className="btn primary" onClick={() => open('send')}><ArrowUpRight size={15} /> Send PXC</button></div></div>
-    <div className="grid-stats">
-      <Stat label="Available Balance" value={fmtPXC(balance)} sub={<>≈ {fmtUSD(balance * price)}</>} delta="+8.0%" up spark={priceHist.map(v => v * 4800)} />
-      <Stat label="Staked in Vault" value={fmtPXC(staked, 0)} sub={<>earning 12.4% APY</>} delta="+12.4%" up spark={[4, 7, 6, 10, 13, 12, 17, 20]} />
-      <Stat label="USD Cash" value={fmtUSD(usd)} sub={<>ready to swap instantly</>} delta="0.0%" up spark={[10, 10, 11, 10, 12, 11, 12, 12]} />
+    <h1 className="page-title">Activity</h1><p className="page-sub">Every payment, swap and reward — tap any item for details.</p>
+    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'space-between', marginTop: 20 }}>
+      <div className="chip-row">{['All', 'Receive', 'Send', 'Swap', 'Stake'].map(f => <button key={f} className={`filter-chip ${txFilter === f ? 'active' : ''}`} onClick={() => setTxFilter(f)}>{f}</button>)}</div>
+      <div style={{ display: 'flex', gap: 9 }}>
+        <div className="search-box" style={{ minWidth: 210 }}><Search size={15} /><input placeholder="Search activity..." value={query} onChange={e => setQuery(e.target.value)} /></div>
+        <button className="btn" onClick={exportCSV}><Download size={15} /> Export</button>
+        <button className="btn primary" onClick={() => openSend()}>Send</button>
+      </div>
     </div>
-    <div className="wallet-grid" style={{ marginTop: 16 }}>
-      <WalletCard name="Main Wallet" code="PX-6023" id="45623" time="Everyday spending" bal={balance} seed={2} />
-      <WalletCard name="Staking Vault" code="PX-4120" id="31564" time="Long-term growth" bal={staked} plain seed={6} />
-    </div>
-    <section className="card" style={{ marginTop: 16 }}><div className="card-head"><h3><ShieldCheck size={15} /> Security</h3></div>
-      <p style={{ color: 'var(--muted)', fontSize: 13.5, lineHeight: 1.75, marginTop: 12 }}>Biometric unlock, 2FA and withdrawal allow-listing are on. Your recovery phrase was backed up on <b style={{ color: '#fff' }}>Mar 2, 2026</b>.</p>
-      <div className="chip-row" style={{ marginTop: 14 }}><button className="filter-chip" onClick={() => notify('Biometric unlock is already enabled')}><Fingerprint size={13} style={{ verticalAlign: -2, marginRight: 5 }} />Biometrics on</button><button className="filter-chip" onClick={() => notify('2FA via authenticator app is active')}>2FA active</button><button className="filter-chip" onClick={() => notify('Recovery phrase verified — never share it with anyone')}>Recovery backed up</button></div>
+    <section className="card" style={{ marginTop: 18 }}>
+      <Feed txs={filteredTx} price={price} openTx={openTx} grouped />
+      {filteredTx.length === 0 && <div className="empty">No activity matches “{query}”.</div>}
     </section>
   </>
 }
-function StakingView({ staked, balance, open, notify }) {
-  const rewards = staked * .124 / 52
+
+/* ================= CARDS ================= */
+function Cards({ txs, price, openTx, frozen, setFrozen, limit, setLimit, notify }) {
+  const cardTx = txs.filter(t => t.from.includes('Card'))
   return <>
-    <div className="page-head"><div><h1>Staking</h1><p>Earn yield on Pixel Coin you&apos;re holding long-term.</p></div><button className="btn primary" onClick={() => open('stake')}><PiggyBank size={15} /> Stake PXC</button></div>
-    <div className="grid-stats">
-      <Stat label="Total Staked" value={fmtPXC(staked, 0)} sub={<>in Vault PX-4120</>} delta="+12.4%" up spark={[5, 8, 7, 11, 14, 18]} />
-      <Stat label="Weekly Reward" value={fmtPXC(rewards)} sub={<>paid every Friday</>} delta="+6.1%" up spark={[3, 5, 8, 7, 11, 14]} />
-      <Stat label="Available to Stake" value={fmtPXC(balance, 0)} sub={<>in Main Wallet</>} delta="Liquid" up spark={[12, 10, 13, 12, 14, 13]} />
+    <h1 className="page-title">Cards</h1><p className="page-sub">Spend Pixel Coin anywhere cards are accepted — converted at the live rate, no FX fees.</p>
+    <div className="grid2" style={{ marginTop: 22 }}>
+      <div><BankCard frozen={frozen} />
+        <div style={{ display: 'flex', gap: 9, marginTop: 14 }}>
+          <button className="btn" style={{ flex: 1 }} onClick={() => { navigator.clipboard?.writeText('5412 0000 0000 4417'); notify('Card number copied') }}><Copy size={15} /> Copy number</button>
+          <button className="btn" style={{ flex: 1 }} onClick={() => notify('PIN is managed in the mobile app with biometrics')}><Lock size={15} /> View PIN</button>
+        </div></div>
+      <section className="card">
+        <div className="sec-head"><h2>Card controls</h2><Snowflake size={17} style={{ color: 'var(--faint)' }} /></div>
+        <div className="kv"><span>Freeze card</span><button className={`filter-chip ${frozen ? 'active' : ''}`} onClick={() => { setFrozen(f => !f); notify(frozen ? 'Card unfrozen — spending enabled' : 'Card frozen — all spending blocked') }}>{frozen ? 'Frozen' : 'Freeze'}</button></div>
+        <div style={{ marginTop: 18 }}><div className="kv" style={{ border: 'none', paddingBottom: 6 }}><span>Monthly spending limit</span><b style={{ color: '#fff' }}>{fmtUSD(limit, 0)}</b></div>
+          <input type="range" min="200" max="5000" step="100" value={limit} onChange={e => setLimit(+e.target.value)} />
+          <div className="progress" style={{ marginTop: 10 }}><i style={{ width: Math.min(100, 486 / limit * 100) + '%' }} /></div>
+          <p className="small faint" style={{ marginTop: 8 }}>Spent {fmtUSD(486.20)} of {fmtUSD(limit, 0)} in March</p></div>
+        <div className="kv" style={{ marginTop: 14 }}><span>Online payments</span><span className="pill green">On</span></div>
+        <div className="kv"><span>Cash withdrawals</span><span className="pill">Off</span></div>
+      </section>
     </div>
-    <div className="grid-2">
-      {[['Flexible', '12.4%', 'Withdraw anytime · rewards weekly'], ['90 days', '15.8%', 'Locked 90 days · rewards weekly'], ['180 days', '19.2%', 'Locked 180 days · best rate']].map(([n, apy, d]) => (
-        <section className="card" key={n} style={{ marginTop: 0 }}><h3 style={{ fontSize: 15, fontWeight: 600 }}>{n} Vault</h3>
-          <div className="eff-num" style={{ fontSize: 40, marginTop: 14 }}>{apy}<small> APY</small></div>
-          <p style={{ color: 'var(--muted)', fontSize: 13, marginTop: 10, lineHeight: 1.6 }}>{d}</p>
-          <button className="btn" style={{ marginTop: 16 }} onClick={() => open('stake')}>Stake in {n}</button></section>
-      ))}
-      <section className="card"><h3 style={{ fontSize: 15, fontWeight: 600 }}>How rewards work</h3>
-        <p style={{ color: 'var(--muted)', fontSize: 13.5, lineHeight: 1.8, marginTop: 12 }}>Staked Pixel Coin secures the PixelNet validator set. Rewards come from network fees and are paid every Friday at 10:00 UTC, compounding automatically. Unstaking Flexible positions is instant; locked vaults unlock at maturity.</p>
-        <button className="btn ghost" style={{ paddingLeft: 0, marginTop: 8 }} onClick={() => notify('Validator docs opened: 214 active validators · 99.98% uptime')}>View validator stats <ChevronRight size={14} /></button></section>
-    </div>
+    <section className="card" style={{ marginTop: 18 }}>
+      <div className="sec-head"><h2>Card spending</h2></div>
+      {cardTx.length ? <Feed txs={cardTx} price={price} openTx={openTx} /> : <div className="empty">No card spending yet this period.</div>}
+    </section>
   </>
 }
-function AnalyticsView({ price, balance, staked, usd, txs }) {
-  const total = balance + staked + usd / price
-  const pct = v => Math.round(v / total * 100)
+
+/* ================= GROW ================= */
+function Grow({ balance, staked, price, open, notify }) {
+  const weekly = staked * .124 / 52
+  return <>
+    <h1 className="page-title">Grow</h1><p className="page-sub">Put idle Pixel Coin to work. Rewards land in your wallet every Friday.</p>
+    <section className="banner" style={{ marginTop: 22 }}>
+      <div style={{ flex: 1, minWidth: 230 }}><p className="small" style={{ color: '#c7d6a4', fontWeight: 650 }}>TOTAL GROWING</p>
+        <div className="goal-num" style={{ marginTop: 8 }}>{fmtPXC(staked, 0)}</div>
+        <p>≈ {fmtUSD(staked * price)} · earning <b style={{ color: '#fff' }}>{fmtPXC(weekly)} / week</b> at 12.4% APY</p></div>
+      <button className="btn primary" onClick={() => open('stake')}><Plus size={16} /> Add money</button>
+    </section>
+
+    <section className="card" style={{ marginTop: 18 }}>
+      <div className="pot"><span className="pot-ic"><PiggyBank size={23} /></span>
+        <div style={{ flex: 1 }}><div className="sec-head" style={{ margin: 0 }}><h2>New laptop goal</h2><b style={{ fontSize: 19 }}>78.3%</b></div>
+          <p className="small muted" style={{ margin: '6px 0 12px' }}>{fmtPXC(staked, 0)} saved of 6,700 PX target · started January · on track for December</p>
+          <div className="progress"><i style={{ width: '78.3%' }} /></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 9 }} className="small faint"><span>Keep saving {fmtPXC(96)} / week to hit it early</span><span>Dec 2026</span></div>
+        </div></div>
+    </section>
+
+    <h2 style={{ fontSize: 17, margin: '26px 0 12px' }}>Vaults</h2>
+    <div className="grid2">
+      {[['Flexible Vault', '12.4%', 'Withdraw anytime · no lock-in', 'Best for everyday savers'], ['90-Day Vault', '15.8%', 'Locked 90 days · higher rate', 'Best for near-term goals'], ['180-Day Vault', '19.2%', 'Locked 180 days · best rate', 'Best for long-term holders'], ['Goal Vault', '14.0%', 'Auto-add weekly · goal tracking', 'Best for a specific target']].map(([n, apy, d, best]) => (
+        <section className="card" key={n}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <span className="pot-ic"><Landmark size={21} /></span><span className="pill lime">{apy} APY</span></div>
+          <h3 style={{ fontSize: 16.5, marginTop: 16 }}>{n}</h3><p className="small muted" style={{ marginTop: 5, lineHeight: 1.6 }}>{d}<br />{best}</p>
+          <button className="btn block" style={{ marginTop: 16 }} onClick={() => open('stake')}>Stake in {n.split(' ')[0]}</button></section>
+      ))}
+    </div>
+    <p className="small faint" style={{ marginTop: 16, display: 'flex', gap: 7, alignItems: 'center' }}><ShieldCheck size={14} /> Available to stake: {fmtPXC(balance)} · Vaults are secured by 214 PixelNet validators (99.98% uptime). <button style={{ color: 'var(--lime)', fontWeight: 650 }} onClick={() => notify('Rewards compound automatically every Friday at 10:00 UTC')}>How rewards work</button></p>
+  </>
+}
+
+/* ================= INSIGHTS ================= */
+function Insights({ txs, price, balance, staked, usd }) {
+  const inn = txs.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0)
+  const out = txs.filter(t => t.amount < 0).reduce((s, t) => s - t.amount, 0)
+  const series = useMemo(() => genSeries(60, 24200, 430, 92, 7), [])
   const months = [['Oct', 42], ['Nov', 58], ['Dec', 47], ['Jan', 71], ['Feb', 84], ['Mar', 96]]
   return <>
-    <div className="page-head"><div><h1>Analytics & Reports</h1><p>Portfolio breakdown at the live price of {fmtUSD(price, 3)} / PXC.</p></div></div>
-    <div className="grid-2">
-      <section className="card"><div className="card-head"><h3>Allocation</h3></div>
-        {[['Pixel Coin (liquid)', balance, '#e9e9ec'], ['Staked PXC', staked, '#6f6f78'], ['USD Cash', usd / price, '#34343a']].map(([l, v, c]) => (
-          <div key={l} style={{ marginTop: 18 }}><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span style={{ color: '#c9c9cf' }}>{l}</span><b>{fmtPXC(v, 0)} · {pct(v)}%</b></div>
-            <div className="progress-line" style={{ marginTop: 8 }}><i style={{ width: pct(v) + '%', background: c }} /></div></div>))}
-        <AllocBars />
+    <h1 className="page-title">Insights</h1><p className="page-sub">A simple view of where your Pixel Coin comes from — and where it goes.</p>
+    <div className="grid2" style={{ marginTop: 22 }}>
+      <section className="card"><div className="sec-head"><h2>Money in vs out</h2></div>
+        <div style={{ display: 'flex', gap: 26, marginTop: 8, flexWrap: 'wrap' }}>
+          <div><p className="small faint">IN</p><b className="pos" style={{ fontSize: 23 }}>+{fmtPXC(inn, 0)}</b><p className="small faint">{fmtUSD(inn * price)}</p></div>
+          <div><p className="small faint">OUT</p><b style={{ fontSize: 23 }}>−{fmtPXC(out, 0)}</b><p className="small faint">{fmtUSD(out * price)}</p></div>
+          <div><p className="small faint">NET</p><b style={{ fontSize: 23 }}>{inn - out >= 0 ? '+' : '−'}{fmtPXC(Math.abs(inn - out), 0)}</b><p className="small faint">all time shown</p></div>
+        </div>
+        <div className="bars">{months.map(([m, v]) => <div className="col" key={m}><b style={{ fontSize: 12 }}>{fmtNum(v * 38)}</b><i style={{ height: v }} /><span>{m}</span></div>)}</div>
+        <p className="small muted" style={{ marginTop: 6 }}>Monthly inflow (PXC) — up <b className="pos">128%</b> since October.</p>
       </section>
-      <section className="card"><div className="card-head"><h3>Monthly Inflow (PXC)</h3></div>
-        <div className="bars" style={{ height: 170 }}>{months.map(([m, v]) => <div key={m} style={{ flex: 1, textAlign: 'center' }}><div style={{ height: v * 1.5, background: 'linear-gradient(180deg,#d9f99d,#65a30d)', borderRadius: '6px 6px 3px 3px' }} /><div style={{ fontSize: 11.5, color: 'var(--faint)', marginTop: 9 }}>{m}</div><b style={{ fontSize: 12 }}>{v * 38}</b></div>)}</div>
-        <p style={{ color: 'var(--muted)', fontSize: 13, marginTop: 16, lineHeight: 1.7 }}>Inflow is up <b style={{ color: 'var(--green)' }}>128%</b> since October, driven by salary payouts and staking rewards across {txs.length} recorded movements.</p>
-      </section>
-    </div>
-    <Efficiency staked={staked} onStake={() => {}} />
-  </>
-}
-function CardsView({ notify }) {
-  const [frozen, setFrozen] = useState(false); const [limit, setLimit] = useState(1200)
-  return <>
-    <div className="page-head"><div><h1>Cards</h1><p>Spend Pixel Coin anywhere — auto-converted at the live rate.</p></div>
-      <button className="btn primary" onClick={() => notify('Virtual card •• 4417 is active — tap to reveal in the mobile app')}>Reveal card</button></div>
-    <div className="grid-2">
-      <div style={{ background: 'linear-gradient(140deg,#2b3416,#171a10 55%,#101012)', border: '1px solid rgba(163,230,53,.28)', borderRadius: 26, padding: 26, minHeight: 220, display: 'flex', flexDirection: 'column' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between' }}><PixelMark size={38} /><span className="pill" style={{ color: 'var(--lime)', borderColor: 'rgba(163,230,53,.4)' }}>{frozen ? 'Frozen' : 'Active'}</span></div>
-        <div className="mono" style={{ fontSize: 20, letterSpacing: 2, marginTop: 34 }}>5412 •••• •••• 4417</div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 'auto', color: '#b7c39a', fontSize: 12.5 }}><span>Ron DUBE<br /><small style={{ color: '#77815e' }}>CARD HOLDER</small></span><span>09 / 29<br /><small style={{ color: '#77815e' }}>EXPIRES</small></span><b style={{ fontSize: 16, color: '#fff' }}>Pixel Card</b></div>
-      </div>
-      <section className="card"><div className="card-head"><h3>Card controls</h3></div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 18 }}><div><b style={{ fontSize: 14 }}>Freeze card</b><p style={{ color: 'var(--faint)', fontSize: 12.5, marginTop: 3 }}>Instantly blocks all spending</p></div>
-          <button className={`filter-chip ${frozen ? 'active' : ''}`} onClick={() => { setFrozen(f => !f); notify(frozen ? 'Card unfrozen — spending enabled' : 'Card frozen — all spending blocked') }}>{frozen ? 'Frozen' : 'Freeze'}</button></div>
-        <div style={{ marginTop: 22 }}><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span style={{ color: '#c9c9cf' }}>Monthly spend limit</span><b>{fmtUSD(limit, 0)}</b></div>
-          <input type="range" min="200" max="5000" step="100" value={limit} onChange={e => setLimit(+e.target.value)} style={{ marginTop: 12 }} />
-          <p style={{ color: 'var(--faint)', fontSize: 12 }}>Spent {fmtUSD(486)} of {fmtUSD(limit, 0)} this month.</p></div>
-        <div className="progress-line" style={{ marginTop: 14 }}><i style={{ width: (486 / limit * 100) + '%' }} /></div>
+      <section className="card"><div className="sec-head"><h2>Where it goes</h2></div>
+        <CatRow label="Transfers to people" pct={38} color="#e9e9ec" /><CatRow label="Shopping & card" pct={27} color="#a3e635" />
+        <CatRow label="Swaps & fees" pct={19} color="#8b8b94" /><CatRow label="Grow vaults" pct={16} color="#45454d" />
+        <div className="kv" style={{ marginTop: 20 }}><span>Biggest single payment</span><b>{fmtPXC(Math.max(...txs.map(t => Math.abs(t.amount)), 0), 0)}</b></div>
+        <div className="kv"><span>Payments this month</span><b>{txs.length}</b></div>
+        <div className="kv"><span>Average payment</span><b>{fmtPXC(txs.length ? (inn + out) / txs.length : 0, 0)}</b></div>
       </section>
     </div>
-  </>
-}
-function SettingsView({ primaryUsd, setPrimaryUsd, notifs, setNotifs, notify, reset }) {
-  const Row = ({ t, d, c }) => <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '17px 0', borderBottom: '1px solid var(--line)' }}><div><b style={{ fontSize: 14 }}>{t}</b><p style={{ color: 'var(--faint)', fontSize: 12.5, marginTop: 3 }}>{d}</p></div>{c}</div>
-  const Tog = ({ on, fn }) => <button className={`filter-chip ${on ? 'active' : ''}`} onClick={fn} style={{ minWidth: 58, textAlign: 'center' }}>{on ? 'On' : 'Off'}</button>
-  return <>
-    <div className="page-head"><div><h1>Settings</h1><p>Preferences apply instantly and are saved on this device.</p></div></div>
-    <section className="card" style={{ marginTop: 22, maxWidth: 760 }}>
-      <Row t="Show USD as primary currency" d="Dashboard headline switches between PX and $" c={<Tog on={primaryUsd} fn={() => { setPrimaryUsd(v => !v); notify('Primary currency updated') }} />} />
-      <Row t="Price & security notifications" d="Alerts for large moves, logins and sends" c={<Tog on={notifs} fn={() => { setNotifs(v => !v); notify(notifs ? 'Notifications turned off' : 'Notifications turned on') }} />} />
-      <Row t="Biometric unlock" d="Face / fingerprint for sends over 100 PX" c={<span className="pill green"><Lock size={12} /> Enabled</span>} />
-      <Row t="Connected network" d="PixelNet mainnet · 214 validators" c={<span className="pill"><span className="live-dot" /> Live</span>} />
-      <Row t="Reset demo data" d="Restore the starter balance, wallets and history" c={<button className="btn" onClick={reset}><RefreshCw size={14} /> Reset</button>} />
-      <p style={{ color: 'var(--faint)', fontSize: 12, marginTop: 18, display: 'flex', gap: 7, alignItems: 'center' }}><Landmark size={13} /> Pixel Coin Finance OS v1.0 · Demo — no real funds move.</p>
+    <section className="card" style={{ marginTop: 18 }}>
+      <div className="sec-head"><h2>Balance trend</h2><span className="pill green"><TrendingUp size={13} /> +24.8% · 30 days</span></div>
+      <MainChart data={series} />
+      <p className="small faint">Total across Main Wallet ({fmtPXC(balance, 0)}), Grow Vault ({fmtPXC(staked, 0)}) and USD cash ({fmtUSD(usd, 0)}).</p>
     </section>
   </>
+}
+
+/* ================= PROFILE ================= */
+function Profile({ primaryUsd, setPrimaryUsd, notifs, setNotifs, notify, reset }) {
+  const Tog = ({ on, fn }) => <button className={`filter-chip ${on ? 'active' : ''}`} onClick={fn} style={{ minWidth: 56, textAlign: 'center' }}>{on ? 'On' : 'Off'}</button>
+  const Row = ({ icon: I, t, d, c }) => <div className="kv" style={{ alignItems: 'center' }}><span style={{ display: 'flex', gap: 12, alignItems: 'center', color: '#e6e6ea' }}><I size={17} style={{ color: 'var(--lime)' }} /><span><b style={{ color: '#fff', fontSize: 14 }}>{t}</b><br /><small style={{ color: 'var(--faint)' }}>{d}</small></span></span>{c}</div>
+  return <>
+    <h1 className="page-title">Profile</h1>
+    <section className="card" style={{ marginTop: 22, display: 'flex', gap: 16, alignItems: 'center' }}>
+      <span className="avatar lg">RD</span>
+      <div><h2 style={{ fontSize: 19 }}>Ron</h2><p className="small muted" style={{ marginTop: 3 }}>ron@pixelcoin.financial · @ron.pxc · Member since Mar 2024</p></div>
+      <span className="pill lime" style={{ marginLeft: 'auto' }}><ShieldCheck size={13} /> Verified</span>
+    </section>
+    <section className="card" style={{ marginTop: 18 }}>
+      <Row icon={Wallet} t="Show USD first" d="Balance headline in dollars instead of PX" c={<Tog on={primaryUsd} fn={() => { setPrimaryUsd(v => !v); notify('Home balance preference updated — tap the balance to switch anytime') }} />} />
+      <Row icon={Bell} t="Notifications" d="Price moves, payments and Friday rewards" c={<Tog on={notifs} fn={() => { setNotifs(v => !v); notify(notifs ? 'Notifications off' : 'Notifications on') }} />} />
+      <Row icon={Lock} t="Biometric unlock" d="Required for sends over 100 PX" c={<span className="pill green">Enabled</span>} />
+      <Row icon={Settings2} t="Connected network" d="PixelNet mainnet · 214 validators" c={<span className="pill"><span className="live-dot" /> Live</span>} />
+      <Row icon={CircleHelp} t="Help & support" d="Replies in under 2 hours, 24/7" c={<button className="btn" onClick={() => notify('Support chat opened — an agent will join shortly')}>Get help</button>} />
+      <Row icon={RefreshCw} t="Reset app" d="Restore starter balances and activity" c={<button className="btn" onClick={reset}>Reset</button>} />
+    </section>
+    <p className="small faint" style={{ marginTop: 16 }}>Pixel Coin Finance · Demo app — no real funds move. Balances are stored only on this device.</p>
+  </>
+}
+
+/* ================= TX DETAIL SHEET ================= */
+function TxDetail({ tx, price, close, notify }) {
+  const pos = tx.amount >= 0
+  return <div className="overlay" onMouseDown={e => e.target === e.currentTarget && close()}>
+    <div className="modal">
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+        <TxIcon type={tx.type} pos={pos} />
+        <button className="icon-btn" onClick={close}><X size={16} /></button>
+      </div>
+      <div style={{ textAlign: 'center', margin: '16px 0 6px' }}>
+        <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: '-.03em' }} className={pos ? 'pos' : ''}>{pos ? '+' : '−'}{fmtPXC(Math.abs(tx.amount))}</div>
+        <p className="muted small" style={{ marginTop: 5 }}>≈ {fmtUSD(Math.abs(tx.amount) * price)} · {tx.title}</p>
+        <span className={`status ${tx.status === 'Pending' ? 'pend' : ''}`} style={{ display: 'inline-block', marginTop: 10, marginLeft: 0 }}>{tx.status}</span>
+      </div>
+      <div style={{ marginTop: 14 }}>
+        <div className="kv"><span>Details</span><b>{tx.from}</b></div>
+        <div className="kv"><span>Date</span><b>{tx.date}</b></div>
+        <div className="kv"><span>Transaction ID</span><b className="mono" style={{ fontSize: 12 }}>{tx.id}</b></div>
+        <div className="kv"><span>Network</span><b>PixelNet · ~4s finality</b></div>
+      </div>
+      <div style={{ display: 'flex', gap: 9, marginTop: 20 }}>
+        <button className="btn" style={{ flex: 1 }} onClick={() => { navigator.clipboard?.writeText(tx.id); notify('Transaction ID copied') }}><Copy size={15} /> Copy ID</button>
+        <button className="btn primary" style={{ flex: 1 }} onClick={() => { close(); notify('Receipt sent to ron@pixelcoin.financial') }}><Download size={15} /> Receipt</button>
+      </div>
+    </div>
+  </div>
 }

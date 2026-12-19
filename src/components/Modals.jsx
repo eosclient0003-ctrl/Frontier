@@ -11,8 +11,8 @@ const Head = ({ icon: I, title, sub, close }) => (
   </>
 )
 
-export function SendModal({ balance, price, close, done }) {
-  const [to, setTo] = useState(CONTACTS[0]); const [amt, setAmt] = useState('')
+export function SendModal({ balance, price, close, done, initialTo }) {
+  const [to, setTo] = useState(initialTo || CONTACTS[0]); const [amt, setAmt] = useState('')
   const n = parseFloat(amt) || 0, fee = n * 0.001, valid = n > 0 && n + fee <= balance
   return <div className="modal">
     <Head icon={Send} title="Send Pixel Coin" sub="Transfers settle on the Pixel network in ~4 seconds. A 0.1% network fee applies." close={close} />
