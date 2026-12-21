@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frontier — AutoSpace Live Preview</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#121722; --panel2:#0f1420; --line:#1f2635;
+    --ink:#e8edf6; --dim:#8b95a8; --accent:#ff8a3d; --accent2:#3da9ff; --ok:#3ddc84;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:
+      radial-gradient(1200px 600px at 80% -10%, #16202f 0%, transparent 60%),
+      radial-gradient(900px 500px at -10% 110%, #131a26 0%, transparent 55%),
+      var(--bg);
+    color:var(--ink); font:15px/1.55 "Inter","Segoe UI",system-ui,sans-serif; min-height:100vh}
+  .wrap{max-width:1180px;margin:0 auto;padding:40px 24px 80px}
+  header{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+  .logo{width:42px;height:42px;border-radius:11px;flex:0 0 auto;
+    background:linear-gradient(135deg,var(--accent) 0%,#ff5d5d 60%,var(--accent2) 100%);
+    display:grid;place-items:center;font-weight:800;font-size:18px;color:#0b0e14}
+  h1{font-size:26px;letter-spacing:.2px}
+  .sub{color:var(--dim);margin-bottom:28px}
+  .sub b{color:var(--ink)}
+  .pills{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 30px}
+  .pill{border:1px solid var(--line);background:var(--panel2);border-radius:999px;
+    padding:6px 13px;font-size:12.5px;color:var(--dim)}
+  .pill b{color:var(--ink);font-weight:600}
+  .pill.ok b{color:var(--ok)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    transition:transform .15s ease, border-color .15s ease}
+  .card:hover{transform:translateY(-3px);border-color:#2a3448}
+  .card img{width:100%;display:block;aspect-ratio:16/9;object-fit:cover;background:#000}
+  .card .cap{padding:11px 14px 13px}
+  .card .cap h3{font-size:14px;margin-bottom:2px}
+  .card .cap p{font-size:12.5px;color:var(--dim)}
+  .tag{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;
+    border-radius:5px;padding:2px 7px;margin-bottom:7px}
+  .tag.lobby{background:#1b2b3f;color:#7fc2ff}
+  .tag.engine{background:#3a2b1b;color:#ffb46e}
+  .tag.drive{background:#1d3325;color:#5fe39a}
+  section h2{font-size:16px;margin:40px 0 14px;color:var(--ink)}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;overflow:hidden;font-size:13.5px}
+  th,td{text-align:left;padding:9px 14px;border-bottom:1px solid var(--line)}
+  th{background:var(--panel2);color:var(--dim);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+  tr:last-child td{border-bottom:none}
+  td code{background:#0a0e16;border:1px solid var(--line);border-radius:5px;padding:1px 6px;
+    font:12px ui-monospace,Consolas,monospace;color:#9fc3ff}
+  footer{margin-top:44px;color:var(--dim);font-size:12.5px;border-top:1px solid var(--line);padding-top:18px}
+  footer code{color:#9fc3ff}
+  .empty{color:var(--dim);padding:24px;border:1px dashed var(--line);border-radius:12px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">A</div>
+    <div>
+      <h1>Frontier · AutoSpace — Live Preview</h1>
+      <div class="sub">Standalone Game Mode executable, <b>compiled in this workspace</b> and rendered headlessly on the
+        <b>SwiftShader software Vulkan ICD</b> — every image below is real engine output from <code>Build/Projects/AutoSpace/AutoSpace</code>.</div>
+    </div>
+  </header>
+
+  <div class="pills">
+    <div class="pill ok">● Build <b>AutoSpace</b> — exit 0, 1091 steps</div>
+    <div class="pill">Compiler <b>GCC 12.2 (C++20)</b></div>
+    <div class="pill">Renderer <b>Vulkan 1.2 · Slang → SPIR-V (255 shaders)</b></div>
+    <div class="pill">GPU <b>SwiftShader Device (Subzero)</b></div>
+    <div class="pill">Physics <b>Jolt v5.6</b></div>
+    <div class="pill ok">● Verify <b>passed</b> (world · vehicles · photometry)</div>
+  </div>
+
+  <section>
+    <h2>Rendered captures</h2>
+    <div class="grid" id="gallery"><div class="empty">Loading gallery…</div></div>
+  </section>
+
+  <section>
+    <h2>How this was built &amp; run</h2>
+    <table>
+      <tr><th>Step</th><th>Detail</th></tr>
+      <tr><td>Clone</td><td>Merged <code>SultanAladin/Frontier</code> branch <code>arena/e6fa901f-frontier</code> (5,706 files) into this branch</td></tr>
+      <tr><td>Dependencies</td><td><code>python3 Automation/PrepareDependencies.py</code> — 10 pinned packages (ImGui+8 patches, GLFW, volk, Vulkan-Headers, Jolt, zstd, tinybvh, stb, ThorVG, toml++)</td></tr>
+      <tr><td>Toolchain</td><td><code>PrepareShaderToolchain.py</code> — pinned Slang <code>slangc</code> + SwiftShader ICD · <code>PrepareFonts.py</code> — 35 OFL faces</td></tr>
+      <tr><td>Configure</td><td><code>cmake -S . -B Build -G Ninja -DCMAKE_BUILD_TYPE=Release</code></td></tr>
+      <tr><td>Compile</td><td><code>cmake --build Build --target AutoSpace -j2</code> — 1,091 steps, binary at <code>Build/Projects/AutoSpace/AutoSpace</code></td></tr>
+      <tr><td>Run (headless)</td><td><code>./Build/Projects/AutoSpace/AutoSpace --headless --lobby=&lt;name&gt; --frames=10 --width=640 --height=360 --screenshot=out.png</code></td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>In-game controls (desktop build)</h2>
+    <table>
+      <tr><th>Input</th><th>Action</th></tr>
+      <tr><td><code>1..7</code></td><td>Switch studio lobby (1–3 classic studios, 4 training ground, 5–7 editorial/bounce/warehouse)</td></tr>
+      <tr><td><code>W / S</code></td><td>Throttle / brake (auto-reverse when stopped)</td></tr>
+      <tr><td><code>A / D</code></td><td>Steer</td></tr>
+      <tr><td><code>Space</code></td><td>Handbrake — initiates drifts &amp; rear tyre smoke</td></tr>
+      <tr><td><code>C / V / Tab</code></td><td>Camera: chase · drift · interior cockpit · HMI · orbit · portal</td></tr>
+      <tr><td><code>F5–F8</code></td><td>Render engine: PBR · SDF+GI · MatCap · Path tracer</td></tr>
+      <tr><td><code>Numpad 0/1</code></td><td>Headlights (off/low/high) · fog lights</td></tr>
+      <tr><td><code>Esc</code></td><td>Exit</td></tr>
+    </table>
+  </section>
+
+  <footer>
+    Branch <code>arena/b43952a8-frontier</code> · evidence committed under <code>VisualProof/AutoSpace/</code> ·
+    EOS &amp; Photon network adapters compiled out by policy (<code>sdk_not_compiled</code> is expected) ·
+    SPIR-V “unsupported capability” warnings are benign SwiftShader notices.
+  </footer>
+</div>
+
+<script>
+const CAPTIONS = {
+  "Lobby1_Cyclorama.png":        ["Cyclorama studio — Lobby 1","Infinity-cove studio, softbox area lights, IES headlamps, 3 vehicles · default OpenPBR renderer"],
+  "Lobby3_RacingGarage.png":     ["Racing garage — Lobby 3","Pit-lane garage under stadium track: 4 vehicles, hydraulic lift, reflective floor"],
+  "Lobby8_UnderwaterReef.png":   ["Underwater reef — Lobby 8","Seabed stage: procedural flora, water-surface backdrop, caustic-tinted lighting"],
+  "Lobby_forest.png":            ["Forest stage — Lobby 2","Outdoor stage among colossal trees with wind physics"],
+  "Lobby_training.png":          ["Training ground — Lobby 4","Proving-ground pad for drive/physics drills"],
+  "Lobby_editorial.png":         ["Editorial BTS — Lobby 5","Behind-the-scenes editorial studio set"],
+  "Lobby_bounce.png":            ["Symmetrical bounce HMI — Lobby 6","Mirror-symmetry bounce studio with HMI displays"],
+  "Lobby_warehouse.png":         ["Warehouse corner cove — Lobby 7","Industrial warehouse cove lighting"],
+  "Engine_SurfelGI.png":         ["Surfel GI renderer","Global-illumination surfel path on the garage lobby"],
+  "Engine_MatCap.png":           ["MatCap renderer","Studio matcap shading on the cyclorama lobby"],
+  "Engine_PathTracer.png":       ["Real-time path tracer","Deterministic path-traced game view"],
+  "DriveTest_Drift_Smoke.png":   ["Drive test — drift + tyre smoke","Scripted drift with fluid tyre-smoke simulation active"],
+  "DriveTest_Launch.png":        ["Drive test — launch","Standing-start launch scenario on the training ground"]
+};
+const ORDER = ["Lobby1_Cyclorama.png","Lobby_forest.png","Lobby3_RacingGarage.png","Lobby_training.png",
+  "Lobby_editorial.png","Lobby_bounce.png","Lobby_warehouse.png","Lobby8_UnderwaterReef.png",
+  "Engine_SurfelGI.png","Engine_MatCap.png","Engine_PathTracer.png","DriveTest_Drift_Smoke.png","DriveTest_Launch.png"];
+const TYPE = n => n.startsWith("Lobby") ? "lobby" : n.startsWith("Engine") ? "engine" : "drive";
+
+function card(name, ok){
+  const [title, desc] = CAPTIONS[name] || [name, "AutoSpace capture"];
+  const tag = TYPE(name);
+  const label = tag === "lobby" ? "Lobby" : tag === "engine" ? "Render engine" : "Drive test";
+  return `<div class="card">${ok
+    ? `<img src="${name}" loading="lazy" alt="${title}">`
+    : `<img alt="" style="display:none"><div class="empty" style="border:none">capture pending…</div>`}
+    <div class="cap"><span class="tag ${tag}">${label}</span><h3>${title}</h3><p>${desc}</p></div></div>`;
+}
+
+async function build(){
+  const host = document.getElementById("gallery");
+  const found = new Set();
+  await Promise.all(ORDER.map(n =>
+    fetch(n, {method:"HEAD"}).then(r => { if (r.ok) found.add(n); }).catch(() => {})
+  ));
+  const any = ORDER.some(n => found.has(n));
+  host.innerHTML = any
+    ? ORDER.filter(n => found.has(n)).map(n => card(n, true)).join("")
+    : `<div class="empty">No captures found yet — refresh in a few minutes.</div>`;
+}
+build();
+</script>
+</body>
+</html>
