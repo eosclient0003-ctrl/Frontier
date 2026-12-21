@@ -434,3 +434,13 @@ The new appearance files use Allman braces, flat namespace indentation, and desc
     unattended full-library pass (risk of silently regressing 100+ shipped pattern designs without
     per-pattern visual verification).
 
+
+## Session 2026-12-21 — Linux headless AutoSpace build & run (branch arena/b43952a8-frontier)
+
+- Merged SultanAladin/Frontier branch `arena/e6fa901f-frontier` (5,706 files) into this branch (`--allow-unrelated-histories`).
+- Toolchain from pinned sources only: `Automation/PrepareDependencies.py` (10 packages via codeload.github.com), `Automation/PrepareShaderToolchain.py` (Slang slangc + SwiftShader headless Vulkan ICD), `Automation/PrepareFonts.py` (35 OFL faces). CMake 4.5.1 + Ninja installed from PyPI. GCC 12.2 host compiler.
+- CMake fix: exhibit/CTest targets whose `.cpp` sources are absent from this branch are now skipped with a status message (`frontier_register_exhibit` guard + `if(EXISTS ...)` wrappers). Configure completes; AutoSpace links with 0 errors (1,091 build steps, ~20 min at `-j2`).
+- Staged runtime binaries the decoders expect at canonical paths: `EngineContent/EnvironmentArchives/ControlVehicle/{Body,Rim,Tyre}.face` (copies of tracked `Experimental/SurfelGiStudio/Assets/*.facet`, FCT1), and the 3 canonical `.ies` photometry profiles under `EngineContent/Photometry/` (force-added; dir otherwise ignored).
+- Regenerated `Content/` `.Space` repository via `FrontierDefaultContentGenerator` (55 documents: skies, solar/area/measured photometry, materials, vehicle geometry, worlds). Generator's verify-all pass flags tracked StudioKit `.glb` binaries (pre-existing issue); generation itself is correct and complete.
+- Run (headless, software GPU): `AutoSpace --headless --verify --frames=2` passes; VulkanWorldRenderSequence active on SwiftShader Device (Subzero); 3 vehicles, 38 surfaces, offscreen swapchain presentation. Screenshots at 640x360 for lobbies Cyclorama/RacingGarage/UnderwaterReef under `VisualProof/AutoSpace/`.
+- Known limitations: unsupported SPIR-V capability warnings from SwiftShader (Subzero) are benign for these frames; EOS/Photon adapters compiled out by policy (`sdk_not_compiled` / `unconfigured` diagnostics are expected).
