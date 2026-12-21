@@ -4,28 +4,29 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Desert Canyons Showcase — Terrain Studio v2 (Project Zero)</title>
-  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218r" />
-  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218r" />
+  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261221a" />
+  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261221a" />
   <script type="importmap">
   {
     "imports": {
-      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218r",
-      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218r",
-      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218r",
-      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218r",
-      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218r",
-      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218r",
-      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218r",
-      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218r",
-      "./Engine/DesertCanyon/RockSurfaceRelief.js": "./Engine/DesertCanyon/RockSurfaceRelief.js?v=20261218r",
-      "./Engine/DesertCanyon/CompositeGridBuilder.js": "./Engine/DesertCanyon/CompositeGridBuilder.js?v=20261218r",
-      "./Engine/DesertCanyon/DesertRock2Presets.js": "./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218r",
-      "./Engine/DesertCanyon/DesertRock2Worker.js": "./Engine/DesertCanyon/DesertRock2Worker.js?v=20261218r",
-      "./Engine/DesertCanyon/UnifiedSdfGorge.js": "./Engine/DesertCanyon/UnifiedSdfGorge.js?v=20261218r",
-      "./Engine/DesertCanyon/SandDunesOasisGenerator.js": "./Engine/DesertCanyon/SandDunesOasisGenerator.js?v=20261218r",
-      "./Engine/DesertCanyon/OasisFoliageSystem.js": "./Engine/DesertCanyon/OasisFoliageSystem.js?v=20261218r",
-      "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261218r",
-      "./Engine/RockCliff/RockFormation2Viewport.js": "./Engine/RockCliff/RockFormation2Viewport.js?v=20261218r"
+      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261221a",
+      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261221a",
+      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261221a",
+      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261221a",
+      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261221a",
+      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261221a",
+      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261221a",
+      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261221a",
+      "./Engine/DesertCanyon/RockSurfaceRelief.js": "./Engine/DesertCanyon/RockSurfaceRelief.js?v=20261221a",
+      "./Engine/DesertCanyon/CompositeGridBuilder.js": "./Engine/DesertCanyon/CompositeGridBuilder.js?v=20261221a",
+      "./Engine/DesertCanyon/DesertRock2Presets.js": "./Engine/DesertCanyon/DesertRock2Presets.js?v=20261221a",
+      "./Engine/DesertCanyon/DesertRock2Worker.js": "./Engine/DesertCanyon/DesertRock2Worker.js?v=20261221a",
+      "./Engine/DesertCanyon/UnifiedSdfGorge.js": "./Engine/DesertCanyon/UnifiedSdfGorge.js?v=20261221a",
+      "./Engine/DesertCanyon/SandDunesOasisGenerator.js": "./Engine/DesertCanyon/SandDunesOasisGenerator.js?v=20261221a",
+      "./Engine/DesertCanyon/DesertRacingWorldGenerator.js": "./Engine/DesertCanyon/DesertRacingWorldGenerator.js?v=20261221a",
+      "./Engine/DesertCanyon/OasisFoliageSystem.js": "./Engine/DesertCanyon/OasisFoliageSystem.js?v=20261221a",
+      "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261221a",
+      "./Engine/RockCliff/RockFormation2Viewport.js": "./Engine/RockCliff/RockFormation2Viewport.js?v=20261221a"
     }
   }
   </script>
@@ -638,6 +639,102 @@
         </div>
       </details>
 
+      <!-- 1c. Desert Racing Erg (#14): spline racing route + hydrology + dune-mix controls -->
+      <details id="dc-racing-panel" class="property-group" hidden>
+        <summary>
+          <span>Desert Racing Erg</span>
+          <span class="dc-sum-right">
+            <span id="dc-racing-badge" class="section-badge">Grand Tour · Wet</span>
+            <span class="dc-chev"></span>
+          </span>
+        </summary>
+        <div class="group-content">
+          <div class="property-row">
+            <div class="dc-label-row">
+              <span class="property-label">Racing Route</span>
+              <span id="dc-racing-route-meta" class="dc-label-meta">Spline-carved corridor</span>
+            </div>
+            <div class="dc-grid3" role="group" aria-label="Racing route mode">
+              <button class="pz-btn is-active" type="button" data-racing-route="grand-tour" title="Long winding route loop exploring the whole erg">Grand Tour</button>
+              <button class="pz-btn" type="button" data-racing-route="sprint" title="Short tight sprint loop">Sprint</button>
+              <button class="pz-btn" type="button" data-racing-route="off" title="No route — pristine dune sea">Off</button>
+            </div>
+            <div class="dc-hint">The route spline grades a traversable corridor through the dunes (grade-clamped, bermed carriageway).</div>
+          </div>
+
+          <div class="property-row">
+            <div class="dc-label-row">
+              <label class="property-label" for="dc-racing-width">Route Width</label>
+              <span class="dc-label-meta">corridor + berms</span>
+            </div>
+            <div class="slider-control">
+              <div class="value-pill">
+                <input id="dc-racing-width-num" type="number" min="14" max="60" step="1" value="26" />
+                <span class="unit-cell">m</span>
+              </div>
+              <input id="dc-racing-width" class="pill-range" type="range" min="14" max="60" step="1" value="26" aria-label="Route width meters" />
+            </div>
+          </div>
+
+          <div class="property-row">
+            <div class="dc-label-row">
+              <label class="property-label" for="dc-racing-grade">Max Route Grade</label>
+              <span class="dc-label-meta">grade clamp</span>
+            </div>
+            <div class="slider-control">
+              <div class="value-pill">
+                <input id="dc-racing-grade-num" type="number" min="8" max="24" step="1" value="16" />
+                <span class="unit-cell">%</span>
+              </div>
+              <input id="dc-racing-grade" class="pill-range" type="range" min="8" max="24" step="1" value="16" aria-label="Maximum route grade percent" />
+            </div>
+            <div class="dc-hint">Terrain along the route is re-graded so slope never exceeds this limit.</div>
+          </div>
+
+          <div class="dc-sep"></div>
+          <div class="property-row">
+            <div class="dc-label-row">
+              <span class="property-label">Water</span>
+              <span class="dc-label-meta">hydrology seed-varied</span>
+            </div>
+            <div class="dc-grid3" role="group" aria-label="Water mode">
+              <button class="pz-btn is-active" type="button" data-racing-water="full" title="Lakes, rivers & oases (full hydrology)">Full</button>
+              <button class="pz-btn" type="button" data-racing-water="oasis-only" title="Basin oases only — no rivers">Oasis</button>
+              <button class="pz-btn" type="button" data-racing-water="dry" title="Bone-dry erg — rejected basins become sabkha flats">Dry</button>
+            </div>
+          </div>
+
+          <div class="property-row">
+            <div class="dc-label-row">
+              <span class="property-label">Dune Mix</span>
+              <span class="dc-label-meta">ridge spline families</span>
+            </div>
+            <div class="dc-grid3" role="group" aria-label="Dune mix">
+              <button class="pz-btn is-active" type="button" data-racing-mix="erg-mixed" title="Mixed transverse, seif & star dunes">Mixed</button>
+              <button class="pz-btn" type="button" data-racing-mix="transverse-dominant" title="Mostly wind-transverse barchanoid ridges">Transverse</button>
+              <button class="pz-btn" type="button" data-racing-mix="seif-dominant" title="Mostly linear seif sword dunes">Seif</button>
+              <button class="pz-btn" type="button" data-racing-mix="star-dominant" title="Mostly radiating star-dune massifs">Star</button>
+            </div>
+          </div>
+
+          <div class="property-row">
+            <div class="dc-label-row">
+              <span class="property-label">Authored Ridge Splines</span>
+              <span class="dc-label-meta">dune-crest splines</span>
+            </div>
+            <div class="dc-count-grid" role="group" aria-label="Number of authored ridge splines">
+              <button class="pz-btn" type="button" data-racing-ridge="1" title="1 authored ridge spline">1</button>
+              <button class="pz-btn" type="button" data-racing-ridge="2" title="2 authored ridge splines">2</button>
+              <button class="pz-btn is-active" type="button" data-racing-ridge="3" title="3 authored ridge splines">3</button>
+              <button class="pz-btn" type="button" data-racing-ridge="4" title="4 authored ridge splines">4</button>
+              <button class="pz-btn" type="button" data-racing-ridge="5" title="5 authored ridge splines">5</button>
+              <button class="pz-btn" type="button" data-racing-ridge="6" title="6 authored ridge splines">6</button>
+            </div>
+            <div class="dc-hint">Wind-aligned authored ridge splines, built with the same evaluator as the seeded megadunes — the seed also spawns its own primary megadunes and secondary dunes on top.</div>
+          </div>
+        </div>
+      </details>
+
       <!-- 1b. Non-Uniform Rock Surface Detail (Replaces uniform waffle/crisscross) -->
       <details id="dc-relief-panel" class="property-group" open>
         <summary>
@@ -1081,6 +1178,6 @@
 
   <div id="dc-error" hidden></div>
 
-  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218r"></script>
+  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261221a"></script>
 </body>
 </html>

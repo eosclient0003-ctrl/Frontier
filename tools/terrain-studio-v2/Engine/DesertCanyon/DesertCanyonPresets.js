@@ -19,6 +19,7 @@ import {
     resolveSandPalette,
     generateSandDunesOasisTerrain
 } from './SandDunesOasisGenerator.js';
+import { generateDesertRacingWorldTerrain } from './DesertRacingWorldGenerator.js';
 
 export { SAND_PALETTES, OASIS_TYPES, DUNE_STYLES, resolveSandPalette };
 
@@ -1487,6 +1488,115 @@ export const DESERT_CANYON_PRESETS = [
             cave:    { pos: [-410, 185, 320],    target: [140, 38, -90] },
             aerial:  { pos: [0, 1260, 780],      target: [0, 20, -40] },
             falloff: { pos: [-1180, 520, 1080],  target: [0, 28, 0] }
+        }
+    },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      14 · Procedural Desert Racing Erg: fully seed-driven 2.2×2.2 km dune field where every dune is authored by a Catmull-Rom ridge
+      spline (per-dune crest height / width / lee-slipface profile, wind-aligned), a graded racing route spline carves a traversable
+      corridor through the erg (Gaussian corridor smoothing → two-pass grade clamp → crowned carriageway + windward berm), and a real
+      hydrology pass (priority-flood depression fill → D8 flow accumulation → river carve with fords at route crossings → lake/oasis
+      basin acceptance) places seed-varied lakes, rivers & oases. Strict geometry only: sand dunes + water + route corridor (no
+      vegetation, rocks, buildings or textures). Deterministic per seed: same seed + settings ⇒ byte-identical terrain.
+    --------------------------------------------------------------------------------------------------------------------------------------*/
+    {
+        index: 14,
+        id: 'desert-racing-erg',
+        name: 'Desert Racing Erg',
+        subtitle: 'Seed-driven spline dunes · graded racing route · rivers, lakes & oases · 2.2 km erg',
+        tags: ['Racing Route', 'Ridge Splines', 'Hydrology', 'Seeds', 'Multi-Oasis'],
+        defaultSeed: 555,
+        defaultLighting: 'oasis',
+        worldSpanM: 2200,
+        vastDuneHorizon: true,
+        baseLandscape: null,
+        fallbackLandform: 'barchan_dune',
+        materialTheme: 9,
+        strataColumnPreset: 'painted-desert',
+        useStrataColumn: false,
+        palette: resolveSandPalette('sahara-gold'),
+        plainAlbedo: resolveSandPalette('sahara-gold').plainAlbedo,
+        defaultSandPalette: 'sahara-gold',
+        defaultOasisType: 'braided-channel',
+        defaultOasisCount: 2,
+        defaultDuneStyle: 'transverse-erg',
+        defaultOasisScale: 1.0,
+        falloff: { inner: 0.78, outer: 0.99, warp: 0.06 },
+        showGrass: false,
+        hasOasisFoliage: false, // Strict scope: sand + water + route geometry only — no palms, reeds or boulders
+        skipRockRelief: true,   // Pure smooth spline-dunes (no rocky cliff fractures or waffle)
+        keepOasisWater: true,   // Preserve hydrostatic water table without clamping evaporation high
+        baseFloorM: 14,
+        initialFineM: 0.0,
+        heroRockId: 'r2-desert-boulder-scree',
+        terrainParams: {
+            relief: 235,
+            roughness: 0.34,
+            windAzimuth: 210, // Ridge splines align to this wind; lee slipfaces face downwind
+            windSpeed: 0.65,
+            windSandSupply: 0.50,
+            windErosionRate: 0.38,
+            dryAeolianMode: 0.92,
+            windShiftMode: 0,
+            oasisSpring: true,
+            headwaterFlow: 0.56,
+            lakeRetention: 0.98,
+            evaporation: 0.012,
+            rainIntensity: 0.0,
+            erosionStrength: 0.24,
+            pipeFlowBlend: 0.72,
+            rockHardness: 0.64,
+            strataStrength: 0.20,
+            strataFreq: 6.0
+        },
+        customTerrainFn: ({ res, worldSpan, seed, options, bed, coarse, fine, water, guideBytes, roadBytes }) =>
+        {
+            return generateDesertRacingWorldTerrain({
+                res,
+                worldSpan,
+                seed,
+                options: {
+                    routeMode: options?.routeMode || 'grand-tour',
+                    waterMode: options?.waterMode || 'full',
+                    duneMix: options?.duneMix || 'erg-mixed',
+                    ridgeCount: options?.ridgeCount ?? 3,
+                    oasisCount: options?.oasisCount ?? 2,
+                    routeWidthM: options?.routeWidthM ?? 26,
+                    maxGradePct: options?.maxGradePct ?? 16,
+                    relief: options?.relief ?? 235,
+                    windAzimuth: options?.windAzimuth ?? 210
+                },
+                bed,
+                coarse,
+                fine,
+                water,
+                guideBytes,
+                roadBytes
+            });
+        },
+        erosionPhases: [
+            // Gentle wind settle preserves clean spline-dune crests; water phase (zero rain) settles the hydrostatic table
+            { mode: 'wind',  label: 'Aeolian Settle',    steps: 10, params: { windSpeed: 0.50, windSandSupply: 0.42, windErosionRate: 0.30, dryAeolianMode: 0.92, windShiftMode: 0, oasisSpring: true, lakeRetention: 0.98, evaporation: 0.01 } },
+            { mode: 'water', label: 'Oasis Water Table', steps: 16, params: { oasisSpring: true, headwaterFlow: 0.52, lakeRetention: 0.98, evaporation: 0.01, rainIntensity: 0.0 } }
+        ],
+        strataLayers: [
+            { name: 'Aeolian Quartz Sand',     hardness: 0.26, thickness: 18, color: '#e4b062' },
+            { name: 'Compacted Calcrete Base', hardness: 0.62, thickness: 24, color: '#b07642' },
+            { name: 'Nubian Sandstone Bed',    hardness: 0.84, thickness: 36, color: '#6e3d20' }
+        ],
+        buildFeatures: () => ({
+            landforms: [],
+            splines: [],
+            roads: [],
+            anchors: {}
+        }),
+        buildRocks: () => [],
+        cameras: {
+            hero:    { pos: [330, 205, 660],     target: [-70, 40, -130] },
+            ground:  { pos: [215, 48, 435],      target: [-130, 26, -90] },
+            cave:    { pos: [-520, 160, 390],    target: [190, 30, -130] },
+            aerial:  { pos: [0, 1180, 720],      target: [0, 24, -40] },
+            falloff: { pos: [-1150, 480, 1050],  target: [0, 26, 0] }
         }
     }
 ];

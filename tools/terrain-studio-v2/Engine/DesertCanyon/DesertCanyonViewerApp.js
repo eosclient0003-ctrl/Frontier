@@ -891,6 +891,13 @@ export class DesertCanyonViewerApp
         this.oasisCount = 1;
         this.duneStyle = 'transverse-erg';
         this.oasisScale = 1.0;
+        // Desert Racing Erg (#14) — spline route / hydrology / dune-mix controls (ignored by other presets)
+        this.racingRouteMode = 'grand-tour';
+        this.racingWaterMode = 'full';
+        this.racingDuneMix = 'erg-mixed';
+        this.racingRidgeCount = 3;
+        this.racingRouteWidthM = 26;
+        this.racingMaxGradePct = 16;
         this.showPalms = true;
         this.showReeds = true;
         this.showBoulders = true;
@@ -1648,13 +1655,21 @@ export class DesertCanyonViewerApp
                     duneStyle: this.duneStyle,
                     oasisScale: this.oasisScale,
                     relief: preset.terrainParams.relief,
-                    windAzimuth: preset.terrainParams.windAzimuth
+                    windAzimuth: preset.terrainParams.windAzimuth,
+                    // Desert Racing Erg (#14) options — ignored by preset #13's customTerrainFn
+                    routeMode: this.racingRouteMode,
+                    waterMode: this.racingWaterMode,
+                    duneMix: this.racingDuneMix,
+                    ridgeCount: this.racingRidgeCount,
+                    routeWidthM: this.racingRouteWidthM,
+                    maxGradePct: this.racingMaxGradePct
                 },
                 bed,
                 coarse,
                 fine,
                 water,
-                guideBytes
+                guideBytes,
+                roadBytes
             });
             return { preset, res: R, bed, coarse, fine, water, guideBytes, roadBytes, embeddedCount: 0, anchors: feats.anchors || {}, roadPolys: [], customMeta };
         }
@@ -4439,7 +4454,7 @@ export class DesertCanyonViewerApp
         const rebuildOasisMap = () =>
         {
             const cur = DESERT_CANYON_PRESETS[this.mapIndex];
-            if (cur?.id === 'sand-dunes-oasis')
+            if (cur?.id === 'sand-dunes-oasis' || cur?.id === 'desert-racing-erg')
             {
                 this.loadMap(this.mapIndex, this.seed, false);
             }
@@ -4512,6 +4527,73 @@ export class DesertCanyonViewerApp
         document.getElementById('dc-tog-palms')?.addEventListener('change', (ev) => { this.showPalms = Boolean(ev.target.checked); });
         document.getElementById('dc-tog-reeds')?.addEventListener('change', (ev) => { this.showReeds = Boolean(ev.target.checked); });
         document.getElementById('dc-tog-boulders')?.addEventListener('change', (ev) => { this.showBoulders = Boolean(ev.target.checked); });
+
+        // Desert Racing Erg (#14) — route / hydrology / dune-mix bindings (rebuild only when #14 is active)
+        const rebuildRacingIfActive = () =>
+        {
+            const cur = DESERT_CANYON_PRESETS[this.mapIndex];
+            if (cur?.id === 'desert-racing-erg') this.loadMap(this.mapIndex, this.seed, false);
+        };
+        document.querySelectorAll('[data-racing-route]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                this.racingRouteMode = btn.dataset.racingRoute;
+                this._renderRacingUi();
+                rebuildRacingIfActive();
+            });
+        });
+        document.querySelectorAll('[data-racing-water]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                this.racingWaterMode = btn.dataset.racingWater;
+                this._renderRacingUi();
+                rebuildRacingIfActive();
+            });
+        });
+        document.querySelectorAll('[data-racing-mix]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                this.racingDuneMix = btn.dataset.racingMix;
+                this._renderRacingUi();
+                rebuildRacingIfActive();
+            });
+        });
+        document.querySelectorAll('[data-racing-ridge]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                this.racingRidgeCount = Clamp(Math.round(Number(btn.dataset.racingRidge) || 3), 1, 6);
+                this._renderRacingUi();
+                rebuildRacingIfActive();
+            });
+        });
+        const racingWidthR = document.getElementById('dc-racing-width');
+        const racingWidthN = document.getElementById('dc-racing-width-num');
+        const applyRacingWidth = (raw, commit) =>
+        {
+            this.racingRouteWidthM = Clamp(Number(raw) || 26, 14, 60);
+            if (racingWidthR) { racingWidthR.value = String(this.racingRouteWidthM); syncRangeFill(racingWidthR); }
+            if (racingWidthN) racingWidthN.value = String(Math.round(this.racingRouteWidthM));
+            if (commit) rebuildRacingIfActive();
+        };
+        racingWidthR?.addEventListener('input', () => applyRacingWidth(racingWidthR.value, false));
+        racingWidthR?.addEventListener('change', () => applyRacingWidth(racingWidthR.value, true));
+        racingWidthN?.addEventListener('change', () => applyRacingWidth(racingWidthN.value, true));
+        const racingGradeR = document.getElementById('dc-racing-grade');
+        const racingGradeN = document.getElementById('dc-racing-grade-num');
+        const applyRacingGrade = (raw, commit) =>
+        {
+            this.racingMaxGradePct = Clamp(Number(raw) || 16, 8, 24);
+            if (racingGradeR) { racingGradeR.value = String(this.racingMaxGradePct); syncRangeFill(racingGradeR); }
+            if (racingGradeN) racingGradeN.value = String(Math.round(this.racingMaxGradePct));
+            if (commit) rebuildRacingIfActive();
+        };
+        racingGradeR?.addEventListener('input', () => applyRacingGrade(racingGradeR.value, false));
+        racingGradeR?.addEventListener('change', () => applyRacingGrade(racingGradeR.value, true));
+        racingGradeN?.addEventListener('change', () => applyRacingGrade(racingGradeN.value, true));
 
         document.querySelectorAll('[data-cam]').forEach(btn =>
         {
@@ -4688,8 +4770,10 @@ export class DesertCanyonViewerApp
         });
         const oasisPanel = document.getElementById('dc-oasis-panel');
         const reliefPanel = document.getElementById('dc-relief-panel');
+        const racingPanel = document.getElementById('dc-racing-panel');
         if (oasisPanel && (p.id === 'sand-dunes-oasis' || p.id === 'crescent-dunes-oasis')) oasisPanel.open = true;
         if (reliefPanel && p.id === 'sand-dunes-oasis') reliefPanel.open = false;
+        if (racingPanel && p.id === 'desert-racing-erg') racingPanel.open = true;
         this._renderOasisUi();
     }
 
@@ -4735,6 +4819,46 @@ export class DesertCanyonViewerApp
         const oScaleN = document.getElementById('dc-oasis-scale-num');
         if (oScaleR) { oScaleR.value = String(this.oasisScale); syncRangeFill(oScaleR); }
         if (oScaleN) oScaleN.value = this.oasisScale.toFixed(2);
+        this._renderRacingUi();
+    }
+
+    _renderRacingUi()
+    {
+        const p = DESERT_CANYON_PRESETS[this.mapIndex];
+        const isRacing = p?.id === 'desert-racing-erg';
+        const racingPanel = document.getElementById('dc-racing-panel');
+        if (racingPanel) racingPanel.hidden = !isRacing;
+        const badge = document.getElementById('dc-racing-badge');
+        if (badge)
+        {
+            const routeLabel = { 'grand-tour': 'Grand Tour', 'sprint': 'Sprint', 'off': 'No Route' }[this.racingRouteMode] || 'Grand Tour';
+            const waterLabel = { 'full': 'Wet', 'oasis-only': 'Oasis', 'dry': 'Dry' }[this.racingWaterMode] || 'Wet';
+            badge.textContent = `${routeLabel} · ${waterLabel}`;
+        }
+        document.querySelectorAll('[data-racing-route]').forEach(btn =>
+        {
+            btn.classList.toggle('is-active', btn.dataset.racingRoute === this.racingRouteMode);
+        });
+        document.querySelectorAll('[data-racing-water]').forEach(btn =>
+        {
+            btn.classList.toggle('is-active', btn.dataset.racingWater === this.racingWaterMode);
+        });
+        document.querySelectorAll('[data-racing-mix]').forEach(btn =>
+        {
+            btn.classList.toggle('is-active', btn.dataset.racingMix === this.racingDuneMix);
+        });
+        document.querySelectorAll('[data-racing-ridge]').forEach(btn =>
+        {
+            btn.classList.toggle('is-active', Number(btn.dataset.racingRidge) === this.racingRidgeCount);
+        });
+        const wR = document.getElementById('dc-racing-width');
+        const wN = document.getElementById('dc-racing-width-num');
+        if (wR) { wR.value = String(this.racingRouteWidthM); syncRangeFill(wR); }
+        if (wN) wN.value = String(Math.round(this.racingRouteWidthM));
+        const gR = document.getElementById('dc-racing-grade');
+        const gN = document.getElementById('dc-racing-grade-num');
+        if (gR) { gR.value = String(this.racingMaxGradePct); syncRangeFill(gR); }
+        if (gN) gN.value = String(Math.round(this.racingMaxGradePct));
     }
 
     _syncResolutionUi(displayRes = this.gridRes, previewing = false)

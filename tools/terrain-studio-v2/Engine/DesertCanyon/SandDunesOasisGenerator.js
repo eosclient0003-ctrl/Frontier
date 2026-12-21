@@ -293,7 +293,7 @@ export const DUNE_STYLES = Object.freeze([
 /*------------------------------------------------------------------------------------------------------------------------------------------
   Fast deterministic 2D noise, smooth-min & AABB-culled polyline SDF helpers (zero GC pressure inside R×R loop)
 ------------------------------------------------------------------------------------------------------------------------------------------*/
-function hash2(ix, iz, seed)
+export function hash2(ix, iz, seed)
 {
     let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041);
     n = (n ^ (n >>> 13)) | 0;
@@ -301,7 +301,7 @@ function hash2(ix, iz, seed)
     return ((n ^ (n >>> 16)) >>> 0) * (1 / 4294967296);
 }
 
-function vnoise2(x, z, seed)
+export function vnoise2(x, z, seed)
 {
     const ix = Math.floor(x), iz = Math.floor(z);
     const fx = x - ix, fz = z - iz;
@@ -314,7 +314,7 @@ function vnoise2(x, z, seed)
     return a + (b - a) * ux + ((c - a) + (a - b - c + d) * ux) * uz;
 }
 
-function fbm2Fast(x, z, seed)
+export function fbm2Fast(x, z, seed)
 {
     return (
         vnoise2(x, z, seed) * 0.58 +
@@ -323,13 +323,13 @@ function fbm2Fast(x, z, seed)
     );
 }
 
-function smin(a, b, k)
+export function smin(a, b, k)
 {
     const h = Math.max(k - Math.abs(a - b), 0.0) / k;
     return Math.min(a, b) - h * h * k * 0.25;
 }
 
-function smax(a, b, k)
+export function smax(a, b, k)
 {
     const h = Math.max(k - Math.abs(a - b), 0.0) / k;
     return Math.max(a, b) + h * h * k * 0.25;
@@ -641,7 +641,7 @@ function buildOasisSite({ type, cx, cz, rot, sc, rng, isHeroDefault, palmAnchors
 /*------------------------------------------------------------------------------------------------------------------------------------------
   Monumental Smooth Asymmetric Dune Cross-Sections (ZERO fake procedural ripples!)
 ------------------------------------------------------------------------------------------------------------------------------------------*/
-function evalAsymDune(u, v, uCenter, ampFrac, wStoss, ph, reliefM, spanM, steepness = 0.58)
+export function evalAsymDune(u, v, uCenter, ampFrac, wStoss, ph, reliefM, spanM, steepness = 0.58)
 {
     const sBend = 0.24 * Math.sin(v * 2.15 + ph) + 0.095 * Math.sin(v * 4.35 - ph * 1.15 + 0.7) + 0.035 * Math.cos(v * 7.1 + ph * 0.8);
     const uBrink = uCenter + sBend;
@@ -661,7 +661,7 @@ function evalAsymDune(u, v, uCenter, ampFrac, wStoss, ph, reliefM, spanM, steepn
     return hCrest * (1 - t) * (1 - t) * (1 + 1.42 * t);
 }
 
-function evalStarArm(u, v, ox, oz, armAng, armLen, ampFrac, reliefM, spanM)
+export function evalStarArm(u, v, ox, oz, armAng, armLen, ampFrac, reliefM, spanM)
 {
     const dx = u - ox, dz = v - oz;
     const ax = Math.cos(armAng), az = Math.sin(armAng);

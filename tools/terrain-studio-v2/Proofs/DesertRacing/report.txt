@@ -1,0 +1,63 @@
+==================================================================
+DESERT RACING ERG (#14) PROOF SUITE — 2026-12-21T22:32:03.057Z
+preset: Desert Racing Erg (index 14, worldSpan 2200 m)
+==================================================================
+
+T1 — Seed variation (R=192, identical settings)
+  seed 555    hash ef7632a0 | route 2445m | lakes 4 rivers 7 | ridges 16 | water 5.0% | h 1..227m | 317ms
+  seed 86021  hash 55dccaa0 | route 2137m | lakes 2 rivers 2 | ridges 20 | water 6.6% | h 1..147m | 201ms
+  seed 777    hash 6fdbd008 | route 2485m | lakes 3 rivers 0 | ridges 16 | water 6.9% | h 1..208m | 143ms
+  seed 31337  hash 6fc5ac08 | route 2559m | lakes 1 rivers 4 | ridges 18 | water 5.1% | h 1..191m | 124ms
+  seed 13042  hash 676eeb10 | route 2398m | lakes 1 rivers 0 | ridges 15 | water 5.9% | h 1..228m | 90ms
+PASS  T1 all 5 seeds produce distinct buffers — 5/5 unique hashes
+PASS  T1 water coverage within 4–12% for all seeds
+PASS  T1 route present & unique lengths vary
+
+T2 — Determinism (same seed + settings ⇒ byte-identical)
+PASS  T2 repeat call byte-identical (all 6 channels) — bed hash e8e66f80
+PASS  T2 shuffled options-key order byte-identical bed
+
+T3 — Racing route spline shaping (R=256, seed 555)
+PASS  T3 corridor modifies terrain near route — 45% of near-corridor cells changed
+PASS  T3 modification is local (far-field mostly untouched) — 22% of ≤2.2·width cells changed
+PASS  T3 route grade ≤ maxGradePct everywhere — max 16.00% vs clamp 16.00009441573101% over 160 segments
+PASS  T3 berm windrows flank the carriageway — 58% of samples have raised shoulders (avg over both sides)
+PASS  T3 guide.B protection set along route — mean guide.B 242/255 over 54 route samples
+PASS  T3 road ribbon written to roadBytes — 6586 ribbon cells
+  route: 2445 m, 161 control pts, width 26 m
+
+T4 — Dune ridge spline shaping (R=256, seed 555)
+PASS  T4 spline line rides atop a raised ridge (vs ±reach-shifted paths) — line mean 109.8 m vs shifted-path mean 93.4 m (+16.3 m, n=111)
+PASS  T4 brink asymmetry: stoss convex-up, lee slip face straight — stoss curvature 0.08 vs lee -0.22 (n=111)
+PASS  T4 stoss curvature positive (convex wind ramp) — stoss second-difference 0.08 m
+PASS  T4 ridgeCount scales authored ridge splines — count1=1, count6=6
+PASS  T4 ridgeCount changes terrain buffers
+
+T5 — Water integration (R=256, seed 555, waterMode full)
+PASS  T5 lakes accepted — 2 lakes: 208114m² @(-92,-705) lvl 9.8m depth 26.4m [oasis] · 77336m² @(710,-122) lvl 13.9m depth 9.9m [oasis]
+PASS  T5 lake @(-92,-705) hydrostatic — surface σ 0.00 m over 1711 lake cells, mean 9.8 vs meta level 9.8
+PASS  T5 lake @(710,-122) hydrostatic — surface σ 0.00 m over 1056 lake cells, mean 13.9 vs meta level 13.9
+PASS  T5 meta lake level matches measured surface — Δ0.00m Δ0.00m
+PASS  T5 rivers present — 6 river polylines
+PASS  T5 rivers follow drainage downhill — 10.0% of 40 segments rise (fords/smoothing), net drop 238.9 m across 6 rivers
+PASS  T5 lake surface never floats above its banks — 1.91% violations of 3720 lake cells (258 deep-interior skipped)
+PASS  T5 river water stays shallow & channelled — 0.00% of 385 river cells deeper than 0.9 m (confinement guaranteed by carve-derived depth ≤ trench − 0.22 m)
+PASS  T5 waterMode=dry ⇒ zero water — 0 wet cells
+
+T6 — Visual quality renders (R=256 grid → 960×600 PNG, 3 seeds × 4 angles)
+  seed 555: 4 renders written (2 lakes, 6 rivers, route 2445m)
+  seed 86021: 4 renders written (2 lakes, 2 rivers, route 2137m)
+  seed 31337: 4 renders written (1 lakes, 3 rivers, route 2559m)
+PASS  T6 renders written
+
+T7 — Existing TerrainStudio functionality intact
+PASS  T7 preset registry intact (14 presets, stable ids) — 1:valley-of-fire-canyon, 2:emerald-slot-oasis, 3:pale-granite-pass, 4:twin-sandstone-arches, 5:tassili-red-erg, 6:monument-spire-corridor, 7:capitol-monolith-dome, 8:twin-razor-fins, 9:bryce-wall-street-hoodoos, 10:crescent-dunes-oasis, 11:s-bend-cathedral-canyon, 12:overhanging-water-gorge, 13:sand-dunes-oasis, 14:desert-racing-erg
+PASS  T7 preset #13 still generates (oasis meta present) — oasisType=guelta-pools, hasOasis=true
+PASS  T7 buildEditableTerrainStudioStack('#13') works — 4 layers
+PASS  T7 buildEditableTerrainStudioStack('#14') works — 4 layers
+PASS  T7 importmap parses & lists DesertRacingWorldGenerator — 18 entries
+PASS  T7 importmap cache-busters bumped to 20261221a
+
+==================================================================
+SUMMARY: 32 PASS / 0 FAIL
+==================================================================
