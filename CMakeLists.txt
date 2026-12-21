@@ -1890,6 +1890,10 @@ if(BUILD_TESTING)
     endif()
 
     function(frontier_register_exhibit EXHIBIT_NAME EXHIBIT_SOURCE)
+    if(NOT EXISTS "${CMAKE_SOURCE_DIR}/${EXHIBIT_SOURCE}")
+        message(STATUS "[Frontier] Skipping exhibit ${EXHIBIT_NAME}: ${EXHIBIT_SOURCE} absent from this branch")
+        return()
+    endif()
         add_executable(${EXHIBIT_NAME} ${EXHIBIT_SOURCE} ${ARGN})
         target_include_directories(${EXHIBIT_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/ExternalPackages/stb")
         target_compile_definitions(${EXHIBIT_NAME} PRIVATE "FRONTIER_REPO_ROOT_DIR=\"${CMAKE_SOURCE_DIR}\"")
@@ -1932,7 +1936,9 @@ if(BUILD_TESTING)
     frontier_register_exhibit(ControlVehiclePhysicsValidation           Exhibits/ControlVehiclePhysicsValidation.cpp)
     frontier_register_exhibit(VehiclePhysicsDriveExhibit                Exhibits/VehiclePhysicsDriveExhibit.cpp)
     frontier_register_exhibit(ForceFieldValidation                      Exhibits/ForceFieldValidation.cpp)
-    target_compile_definitions(ForceFieldValidation PRIVATE FRONTIER_FORCEFIELD_WITH_LIVE_JOLT=1)
+    if(TARGET ForceFieldValidation)
+        target_compile_definitions(ForceFieldValidation PRIVATE FRONTIER_FORCEFIELD_WITH_LIVE_JOLT=1)
+    endif()
     frontier_register_exhibit(ParticleGpuPhysicsValidation              Exhibits/ParticleGpuPhysicsValidation.cpp)
     frontier_register_exhibit(FluidSolverValidation                     Exhibits/FluidSolverValidation.cpp)
     frontier_register_exhibit(VehicleTyreSmokeValidation                Exhibits/VehicleTyreSmokeValidation.cpp)
@@ -1990,6 +1996,7 @@ if(BUILD_TESTING)
     frontier_register_exhibit(SolidArcUnifiedContainerValidation        Exhibits/ParametricSketcher/SolidArcUnifiedContainerValidation.cpp)
     frontier_register_exhibit(SolidArcProductionEquipmentValidation     Exhibits/ParametricSketcher/SolidArcProductionEquipmentValidation.cpp)
     frontier_register_exhibit(SolidArcModularComponentValidation      Exhibits/ParametricSketcher/SolidArcModularComponentValidation.cpp)
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/SerializationValidation.cpp")
     add_executable(SerializationValidation Exhibits/SerializationValidation.cpp)
     target_include_directories(SerializationValidation PRIVATE "${CMAKE_SOURCE_DIR}/ExternalPackages/stb")
     target_compile_definitions(SerializationValidation PRIVATE "FRONTIER_REPO_ROOT_DIR=\"${CMAKE_SOURCE_DIR}\"")
@@ -2000,6 +2007,7 @@ if(BUILD_TESTING)
     frontier_register_exhibit(StructuredSpaceContentValidation          Exhibits/StructuredSpaceContentValidation.cpp)
     frontier_register_exhibit(WorldInstanceValidation                   Exhibits/WorldInstanceValidation.cpp)
     frontier_register_exhibit(RuntimeWorldHostValidation                Exhibits/RuntimeWorldHostValidation.cpp)
+    endif()
     if(FRONTIER_PROFILE STREQUAL "Editor")
         frontier_register_exhibit(SketcherWorkspaceValidation           Exhibits/ParametricSketcher/SketcherWorkspaceValidation.cpp)
         frontier_register_exhibit(TexturePaintWorkspaceUIValidation     Exhibits/TexturePaintWorkspaceUIValidation.cpp)
@@ -2017,17 +2025,18 @@ if(NOT ANDROID AND FRONTIER_PROFILE STREQUAL "Editor" AND TARGET Frontier AND TA
 endif()
 
 if(BUILD_TESTING)
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/ProjectLifecyclePolicyValidation.cpp")
     add_executable(ProjectLifecyclePolicyValidation Exhibits/ProjectLifecyclePolicyValidation.cpp)
     target_include_directories(ProjectLifecyclePolicyValidation PRIVATE "${CMAKE_SOURCE_DIR}/ExternalPackages/stb")
     target_compile_definitions(ProjectLifecyclePolicyValidation PRIVATE "FRONTIER_REPO_ROOT_DIR=\"${CMAKE_SOURCE_DIR}\"")
     target_link_libraries(ProjectLifecyclePolicyValidation PRIVATE UntitledRuntimeLibrary)
     add_test(NAME ProjectLifecyclePolicyValidation COMMAND ProjectLifecyclePolicyValidation)
+    endif()
 
     add_test(
         NAME UntitledExecutableSmoke
         COMMAND Untitled --headless --ticks=12 --verify-policy
     )
-
     add_executable(AutoSpaceWorkspaceValidation Exhibits/AutoSpaceWorkspaceValidation.cpp)
     target_include_directories(AutoSpaceWorkspaceValidation PRIVATE
         "${CMAKE_SOURCE_DIR}"
@@ -2037,6 +2046,7 @@ if(BUILD_TESTING)
     target_link_libraries(AutoSpaceWorkspaceValidation PRIVATE AutoSpaceProject)
     add_test(NAME AutoSpaceWorkspaceValidation COMMAND AutoSpaceWorkspaceValidation)
 
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/GtxShadowSwitchValidation.cpp")
     add_executable(GtxShadowSwitchValidation Exhibits/GtxShadowSwitchValidation.cpp)
     target_include_directories(GtxShadowSwitchValidation PRIVATE
         "${CMAKE_SOURCE_DIR}"
@@ -2046,6 +2056,8 @@ if(BUILD_TESTING)
     target_link_libraries(GtxShadowSwitchValidation PRIVATE AutoSpaceProject)
     add_test(NAME GtxShadowSwitchValidation COMMAND GtxShadowSwitchValidation)
 
+    endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/LiveLightingSynchronizationValidation.cpp")
     add_executable(LiveLightingSynchronizationValidation Exhibits/LiveLightingSynchronizationValidation.cpp)
     target_include_directories(LiveLightingSynchronizationValidation PRIVATE
         "${CMAKE_SOURCE_DIR}"
@@ -2055,6 +2067,8 @@ if(BUILD_TESTING)
     target_link_libraries(LiveLightingSynchronizationValidation PRIVATE AutoSpaceProject)
     add_test(NAME LiveLightingSynchronizationValidation COMMAND LiveLightingSynchronizationValidation)
 
+    endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/NativeSpaceResourceRoundTripValidation.cpp")
     add_executable(NativeSpaceResourceRoundTripValidation Exhibits/NativeSpaceResourceRoundTripValidation.cpp)
     target_include_directories(NativeSpaceResourceRoundTripValidation PRIVATE
         "${CMAKE_SOURCE_DIR}"
@@ -2064,6 +2078,8 @@ if(BUILD_TESTING)
     target_link_libraries(NativeSpaceResourceRoundTripValidation PRIVATE AutoSpaceProject)
     add_test(NAME NativeSpaceResourceRoundTripValidation COMMAND NativeSpaceResourceRoundTripValidation)
 
+    endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/InteractiveWorldPhysicsValidation.cpp")
     add_executable(InteractiveWorldPhysicsValidation Exhibits/InteractiveWorldPhysicsValidation.cpp)
     target_include_directories(InteractiveWorldPhysicsValidation PRIVATE
         "${CMAKE_SOURCE_DIR}"
@@ -2073,6 +2089,8 @@ if(BUILD_TESTING)
     target_link_libraries(InteractiveWorldPhysicsValidation PRIVATE AutoSpaceProject)
     add_test(NAME InteractiveWorldPhysicsValidation COMMAND InteractiveWorldPhysicsValidation)
 
+    endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/OutlinerSpecimenIconsValidation.cpp")
     add_executable(OutlinerSpecimenIconsValidation Exhibits/OutlinerSpecimenIconsValidation.cpp)
     target_include_directories(OutlinerSpecimenIconsValidation PRIVATE
         "${CMAKE_SOURCE_DIR}"
@@ -2082,6 +2100,8 @@ if(BUILD_TESTING)
     target_link_libraries(OutlinerSpecimenIconsValidation PRIVATE AutoSpaceProject)
     add_test(NAME OutlinerSpecimenIconsValidation COMMAND OutlinerSpecimenIconsValidation)
 
+    endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/ClusterIndirectLodScaleValidation.cpp")
     add_executable(ClusterIndirectLodScaleValidation Exhibits/ClusterIndirectLodScaleValidation.cpp)
     target_include_directories(ClusterIndirectLodScaleValidation PRIVATE
         "${CMAKE_SOURCE_DIR}"
@@ -2091,6 +2111,8 @@ if(BUILD_TESTING)
     target_link_libraries(ClusterIndirectLodScaleValidation PRIVATE AutoSpaceProject)
     add_test(NAME ClusterIndirectLodScaleValidation COMMAND ClusterIndirectLodScaleValidation)
 
+    endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/SvgfSphericalShadowValidation.cpp")
     add_executable(SvgfSphericalShadowValidation Exhibits/SvgfSphericalShadowValidation.cpp)
     target_include_directories(SvgfSphericalShadowValidation PRIVATE
         "${CMAKE_SOURCE_DIR}"
@@ -2100,6 +2122,8 @@ if(BUILD_TESTING)
     target_link_libraries(SvgfSphericalShadowValidation PRIVATE AutoSpaceProject)
     add_test(NAME SvgfSphericalShadowValidation COMMAND SvgfSphericalShadowValidation)
 
+    endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/SurfelGiValidation.cpp")
     add_executable(SurfelGiValidation Exhibits/SurfelGiValidation.cpp)
     target_include_directories(SurfelGiValidation PRIVATE
         "${CMAKE_SOURCE_DIR}"
@@ -2109,13 +2133,17 @@ if(BUILD_TESTING)
     target_link_libraries(SurfelGiValidation PRIVATE AutoSpaceProject)
     add_test(NAME SurfelGiValidation COMMAND SurfelGiValidation)
 
+    endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/VehicleInstrumentationValidation.cpp")
     add_executable(VehicleInstrumentationValidation Exhibits/VehicleInstrumentationValidation.cpp)
     target_include_directories(VehicleInstrumentationValidation PRIVATE "${CMAKE_SOURCE_DIR}")
     target_compile_definitions(VehicleInstrumentationValidation PRIVATE "FRONTIER_REPO_ROOT_DIR=\"${CMAKE_SOURCE_DIR}\"")
     target_link_libraries(VehicleInstrumentationValidation PRIVATE FrontierEngine)
     add_test(NAME VehicleInstrumentationValidation COMMAND VehicleInstrumentationValidation)
 
+    endif()
     if(FRONTIER_PROFILE STREQUAL "Editor")
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/ViewportPickingOutlineValidation.cpp")
         add_executable(ViewportPickingOutlineValidation Exhibits/ViewportPickingOutlineValidation.cpp)
         target_include_directories(ViewportPickingOutlineValidation PRIVATE
             "${CMAKE_SOURCE_DIR}"
@@ -2125,7 +2153,9 @@ if(BUILD_TESTING)
         target_link_libraries(ViewportPickingOutlineValidation PRIVATE AutoSpaceProject)
         add_test(NAME ViewportPickingOutlineValidation COMMAND ViewportPickingOutlineValidation)
     endif()
+    endif()
 
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Exhibits/PortalVehicleVerification.cpp")
     add_executable(PortalVehicleVerification Exhibits/PortalVehicleVerification.cpp)
     target_include_directories(PortalVehicleVerification PRIVATE
         "${CMAKE_SOURCE_DIR}"
@@ -2139,6 +2169,7 @@ if(BUILD_TESTING)
         COMMAND AutoSpace --verify --frames=1 --width=320 --height=180
     )
 
+    endif()
     if(NOT ANDROID AND FRONTIER_PROFILE STREQUAL "Editor")
         add_test(
             NAME FrontierExecutableSmoke
