@@ -124,15 +124,14 @@ const CAPTIONS = {
   "Lobby_editorial.png":         ["Editorial BTS — Lobby 5","Behind-the-scenes editorial studio set"],
   "Lobby_bounce.png":            ["Symmetrical bounce HMI — Lobby 6","Mirror-symmetry bounce studio with HMI displays"],
   "Lobby_warehouse.png":         ["Warehouse corner cove — Lobby 7","Industrial warehouse cove lighting"],
-  "Engine_SurfelGI.png":         ["Surfel GI renderer","Global-illumination surfel path on the garage lobby"],
-  "Engine_MatCap.png":           ["MatCap renderer","Studio matcap shading on the cyclorama lobby"],
-  "Engine_PathTracer.png":       ["Real-time path tracer","Deterministic path-traced game view"],
-  "DriveTest_Drift_Smoke.png":   ["Drive test — drift + tyre smoke","Scripted drift with fluid tyre-smoke simulation active"],
-  "DriveTest_Launch.png":        ["Drive test — launch","Standing-start launch scenario on the training ground"]
+  "Engine_OpenPbr.png":           ["OpenPBR direct renderer","Reference OpenPBR path on the garage lobby — contrast with the Surfel-GI default"],
+  "Engine_MatCap.png":            ["MatCap renderer","Studio matcap shading on the cyclorama lobby"],
+  "Engine_PathTracer.png":        ["Real-time path tracer","Deterministic path-traced game view"],
+  "DriveTest_Burnout_Smoke.png":  ["Drive test — burnout + tyre smoke","Line-lock burnout with fluid tyre-smoke simulation active"]
 };
 const ORDER = ["Lobby1_Cyclorama.png","Lobby_forest.png","Lobby3_RacingGarage.png","Lobby_training.png",
   "Lobby_editorial.png","Lobby_bounce.png","Lobby_warehouse.png","Lobby8_UnderwaterReef.png",
-  "Engine_SurfelGI.png","Engine_MatCap.png","Engine_PathTracer.png","DriveTest_Drift_Smoke.png","DriveTest_Launch.png"];
+  "Engine_OpenPbr.png","Engine_MatCap.png","Engine_PathTracer.png","DriveTest_Burnout_Smoke.png"];
 const TYPE = n => n.startsWith("Lobby") ? "lobby" : n.startsWith("Engine") ? "engine" : "drive";
 
 function card(name, ok){
