@@ -65,7 +65,6 @@ namespace
         case StudioLobbyId::StudioLobby5EditorialBts:         return "StudioLobby5EditorialBts";
         case StudioLobbyId::StudioLobby6SymmetricalBounceHmi: return "StudioLobby6SymmetricalBounceHmi";
         case StudioLobbyId::StudioLobby7WarehouseCornerCove:  return "StudioLobby7WarehouseCornerCove";
-        case StudioLobbyId::StudioLobby8UnderwaterReef:      return "StudioLobby8UnderwaterReef";
         case StudioLobbyId::StudioLobby1Cyclorama:
         default:                                              return "StudioLobby1Cyclorama";
     }

@@ -15,7 +15,6 @@ add_library(AutoSpaceProject STATIC
     Source/Levels/Lobby5EditorialBtsLevel.cpp
     Source/Levels/Lobby6SymmetricalBounceHmiLevel.cpp
     Source/Levels/Lobby7WarehouseCornerCoveLevel.cpp
-    Source/Levels/Lobby8UnderwaterReefLevel.cpp
     Source/Cockpit/VehicleCockpitInstrumentation.cpp
     Source/Gameplay/LobbyLifecycle.cpp
     Source/Gameplay/AutoSpaceLifecycle.cpp

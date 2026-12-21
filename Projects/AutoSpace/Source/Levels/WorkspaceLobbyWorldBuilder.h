@@ -169,6 +169,5 @@ void BuildLobby4TrainingGroundLevel(IStudioLobbySceneBuilderContext& Ctx, const 
 void BuildLobby5EditorialBtsLevel(IStudioLobbySceneBuilderContext& Ctx, const LobbyPolicy& Policy);
 void BuildLobby6SymmetricalBounceHmiLevel(IStudioLobbySceneBuilderContext& Ctx, const LobbyPolicy& Policy);
 void BuildLobby7WarehouseCornerCoveLevel(IStudioLobbySceneBuilderContext& Ctx, const LobbyPolicy& Policy);
-void BuildLobby8UnderwaterReefLevel(IStudioLobbySceneBuilderContext& Ctx, const LobbyPolicy& Policy);
 
 } // namespace AutoSpace

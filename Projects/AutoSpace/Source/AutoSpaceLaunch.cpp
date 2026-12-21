@@ -99,7 +99,6 @@ struct OrbitCameraRig
         case AutoSpace::StudioLobbyId::StudioLobby5EditorialBts:         return 1.15f;
         case AutoSpace::StudioLobbyId::StudioLobby6SymmetricalBounceHmi: return 1.08f;
         case AutoSpace::StudioLobbyId::StudioLobby7WarehouseCornerCove:  return 1.16f;
-        case AutoSpace::StudioLobbyId::StudioLobby8UnderwaterReef:      return 1.14f;
         case AutoSpace::StudioLobbyId::StudioLobby1Cyclorama:
         default:                                                         return 1.18f;
     }
@@ -890,7 +889,6 @@ int main(int ArgumentCount, char** ArgumentVector)
             case AutoSpace::StudioLobbyId::StudioLobby5EditorialBts:       LobbyIdx = 4u; break;
             case AutoSpace::StudioLobbyId::StudioLobby6SymmetricalBounceHmi: LobbyIdx = 5u; break;
             case AutoSpace::StudioLobbyId::StudioLobby7WarehouseCornerCove: LobbyIdx = 6u; break;
-            case AutoSpace::StudioLobbyId::StudioLobby8UnderwaterReef:      LobbyIdx = 7u; break;
             default:                                                       LobbyIdx = 0u; break;
         }
         return RepositoryRoot / "Projects" / "AutoSpace" / "Saved" / "Screenshots" /
@@ -1049,10 +1047,6 @@ int main(int ArgumentCount, char** ArgumentVector)
         else if (InputReading.QueryKeyPressed(Frontier::Input::InputLogicalKey::Digit7))
         {
             TrySwitchLobby(AutoSpace::StudioLobbyId::StudioLobby7WarehouseCornerCove);
-        }
-        else if (InputReading.QueryKeyPressed(Frontier::Input::InputLogicalKey::Digit8))
-        {
-            TrySwitchLobby(AutoSpace::StudioLobbyId::StudioLobby8UnderwaterReef);
         }
 
         // Camera preset cycling (C / V / Tab), HMI Focus quick-toggle (H), HUD toggles (U / G), Render Engine (F5..F8)

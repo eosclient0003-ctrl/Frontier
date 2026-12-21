@@ -49,3 +49,11 @@ _AgentScratch/
 *.lib
 /google_drive/
 **/Saved/
+
+# Web Viewer, SolidArc CAD & Terrain Studio v2
+node_modules/
+dist/
+.vite/
+/tmp/
+tools/exhibits/build/
+tools/exhibits/frontier_comms

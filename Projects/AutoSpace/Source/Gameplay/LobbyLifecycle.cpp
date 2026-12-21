@@ -240,9 +240,6 @@ bool LobbyLifecycle::InitializeSceneLayout(
         case StudioLobbyId::StudioLobby7WarehouseCornerCove:
             BuildLobby7WarehouseCornerCoveLevel(*this, ActivePolicy);
             break;
-        case StudioLobbyId::StudioLobby8UnderwaterReef:
-            BuildLobby8UnderwaterReefLevel(*this, ActivePolicy);
-            break;
         case StudioLobbyId::StudioLobby1Cyclorama:
         default:
             BuildLobby1CycloramaLevel(*this, ActivePolicy);

@@ -48,7 +48,7 @@ namespace
 
 [[nodiscard]] StudioLobbyId ResolveLobbyFromVariant(uint32_t VariantIndex) noexcept
 {
-    switch (VariantIndex % 8u)
+    switch (VariantIndex % 7u)
     {
         case 1u:  return StudioLobbyId::StudioLobby2ForestStage;
         case 2u:  return StudioLobbyId::StudioLobby3RacingGarage;
@@ -56,7 +56,6 @@ namespace
         case 4u:  return StudioLobbyId::StudioLobby5EditorialBts;
         case 5u:  return StudioLobbyId::StudioLobby6SymmetricalBounceHmi;
         case 6u:  return StudioLobbyId::StudioLobby7WarehouseCornerCove;
-        case 7u:  return StudioLobbyId::StudioLobby8UnderwaterReef;
         case 0u:
         default:  return StudioLobbyId::StudioLobby1Cyclorama;
     }
@@ -72,7 +71,6 @@ namespace
         case StudioLobbyId::StudioLobby5EditorialBts:         return 1.15f;
         case StudioLobbyId::StudioLobby6SymmetricalBounceHmi: return 1.08f;
         case StudioLobbyId::StudioLobby7WarehouseCornerCove:  return 1.16f;
-        case StudioLobbyId::StudioLobby8UnderwaterReef:      return 1.14f;
         case StudioLobbyId::StudioLobby1Cyclorama:
         default:                                              return 1.18f;
     }
@@ -83,11 +81,11 @@ namespace
     const std::filesystem::path&                  RepositoryRoot,
     Frontier::Lifecycle::ProjectBrowserDisplayDescriptor& OutDescriptor)
 {
-    OutDescriptor.SummaryCaption = "Automotive Showcase · 8 Lobbies · Game & Editor";
+    OutDescriptor.SummaryCaption = "Automotive Showcase · 7 Lobbies · Game & Editor";
     OutDescriptor.Description =
-        "AutoSpace interactive automotive project with 8 selectable lobbies (Cyclorama, Forest Soundstage, "
-        "Racing Garage, Training Ground, Editorial BTS, Symmetrical Bounce HMI, Warehouse Corner Cove, "
-        "Underwater Reef), Jolt vehicle physics, live Eulerian tire smoke, studio lighting, and Game Mode.";
+        "AutoSpace interactive automotive project with 7 selectable lobbies (Cyclorama, Forest Soundstage, "
+        "Racing Garage, Training Ground, Editorial BTS, Symmetrical Bounce HMI, Warehouse Corner Cove), "
+        "Jolt vehicle physics, live Eulerian tire smoke, studio lighting, and Game Mode.";
     OutDescriptor.ViewTitles = {
         "Lobby 1 · Cyclorama",
         "Lobby 2 · Forest Soundstage",
@@ -96,13 +94,12 @@ namespace
         "Studio 1 · Editorial BTS",
         "Studio 2 · Symmetrical Bounce HMI",
         "Studio 3 · Warehouse Corner Cove",
-        "Lobby 8 · Underwater Reef",
     };
 
     const std::filesystem::path ProjectRoot    = ProjectSpacePath.has_parent_path() ? ProjectSpacePath.parent_path() : (RepositoryRoot / "Projects" / "AutoSpace");
     const std::filesystem::path ScreenshotsDir = ProjectRoot / "Saved" / "Screenshots";
     const std::filesystem::path ExhibitsDir    = RepositoryRoot / "Exhibits" / "Images" / "AutoSpace";
-    const std::array<std::filesystem::path, 8> FallbackThumbs = {{
+    const std::array<std::filesystem::path, 7> FallbackThumbs = {{
         ExhibitsDir / "studio-lobby-Hero34-VulkanGi.png",
         ExhibitsDir / "studio-lobby-2-Hero34-VulkanGi.png",
         ExhibitsDir / "studio-lobby-3-Hero34-VulkanGi.png",
@@ -110,12 +107,11 @@ namespace
         {},
         {},
         {},
-        {},
     }};
 
-    OutDescriptor.ViewThumbnailPaths.resize(8u);
+    OutDescriptor.ViewThumbnailPaths.resize(7u);
     std::error_code ExistEc {};
-    for (std::size_t Idx = 0u; Idx < 8u; ++Idx)
+    for (std::size_t Idx = 0u; Idx < 7u; ++Idx)
     {
         const std::filesystem::path RuntimeShot = ScreenshotsDir / ("Level_" + std::to_string(Idx) + ".png");
         if (std::filesystem::exists(RuntimeShot, ExistEc) && !ExistEc)
